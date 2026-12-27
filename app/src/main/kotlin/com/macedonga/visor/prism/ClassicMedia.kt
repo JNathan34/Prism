@@ -4,7 +4,7 @@ package com.macedonga.visor.prism
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
@@ -14,19 +14,17 @@ import android.os.SystemClock
 import com.macedonga.visor.VisorApp
 import com.macedonga.visor.ui.allows
 
-/** Provenance for a redacted classic call port. The device name is only display text. */
-internal data class CallEndpoint(val address: String, val name: String, val carryingAudio: Boolean)
+/** Provenance for a redacted classic media port. The device name is only display text. */
+internal data class MediaEndpoint(val address: String, val name: String)
 
-internal fun Context.classicEndpoint(): CallEndpoint? =
-    (applicationContext as? VisorApp)?.classicCalls?.read()
+internal fun Context.classicEndpoint(): MediaEndpoint? =
+    (applicationContext as? VisorApp)?.classicMedia?.read()
 
 /**
- * Some Android audio servers omit Bluetooth addresses. Only use Android's active Hands-Free
- * Profile when it reports a single bonded device and Android has a single classic call port.
- * Verify the SCO link to that very device again before starting the microphone. Never infer
- * identity from a product name, the last broadcast, a list of paired devices or a port number.
+ * Android can hide the address on media ports. Use a single connected, bonded A2DP device
+ * to identify a single A2DP output. A name, pairing or broadcast alone never suffices.
  */
-internal class ClassicCalls(private val app: Context) {
+internal class ClassicMedia(private val app: Context) {
     private val handler = Handler(Looper.getMainLooper())
     private val adapter get() = app.getSystemService(BluetoothManager::class.java).adapter
     private var binding: Binding? = null
@@ -48,10 +46,10 @@ internal class ClassicCalls(private val app: Context) {
 
     private inner class Binding : BluetoothProfile.ServiceListener {
         var pendingSince = SystemClock.elapsedRealtime()
-        var proxy: BluetoothHeadset? = null
+        var proxy: BluetoothA2dp? = null
         override fun onServiceConnected(profile: Int, service: BluetoothProfile) {
-            if (profile != BluetoothProfile.HEADSET || service !is BluetoothHeadset) return
-            synchronized(this@ClassicCalls) {
+            if (profile != BluetoothProfile.A2DP || service !is BluetoothA2dp) return
+            synchronized(this@ClassicMedia) {
                 if (binding === this) {
                     proxy = service
                     profileChanged()
@@ -59,7 +57,7 @@ internal class ClassicCalls(private val app: Context) {
             }
         }
         override fun onServiceDisconnected(profile: Int) {
-            if (profile == BluetoothProfile.HEADSET) synchronized(this@ClassicCalls) {
+            if (profile == BluetoothProfile.A2DP) synchronized(this@ClassicMedia) {
                 if (binding === this) {
                     proxy = null
                     pendingSince = SystemClock.elapsedRealtime()
@@ -71,7 +69,7 @@ internal class ClassicCalls(private val app: Context) {
 
     private val retire = object : Runnable {
         override fun run() {
-            val old = synchronized(this@ClassicCalls) {
+            val old = synchronized(this@ClassicMedia) {
                 val left = 25_000L - (SystemClock.elapsedRealtime() - lastUse)
                 if (left > 0) {
                     handler.postDelayed(this, left)
@@ -79,12 +77,12 @@ internal class ClassicCalls(private val app: Context) {
                 }
                 binding?.proxy.also { binding = null }
             }
-            if (old != null) runCatching { adapter?.closeProfileProxy(BluetoothProfile.HEADSET, old) }
+            if (old != null) runCatching { adapter?.closeProfileProxy(BluetoothProfile.A2DP, old) }
         }
     }
 
     @SuppressLint("MissingPermission") // The public check is repeated for each read. Revocation also fails closed.
-    fun read(): CallEndpoint? {
+    fun read(): MediaEndpoint? {
         if (!app.allows(Manifest.permission.BLUETOOTH_CONNECT)) return null
         return runCatching {
             val radio = adapter ?: return null
@@ -95,7 +93,7 @@ internal class ClassicCalls(private val app: Context) {
                 if (binding == null) {
                     val next = Binding()
                     binding = next
-                    if (!runCatching { radio.getProfileProxy(app, next, BluetoothProfile.HEADSET) }.getOrDefault(false))
+                    if (!runCatching { radio.getProfileProxy(app, next, BluetoothProfile.A2DP) }.getOrDefault(false))
                         binding = null
                     handler.removeCallbacks(retire)
                     handler.postDelayed(retire, 25_000)
@@ -106,11 +104,7 @@ internal class ClassicCalls(private val app: Context) {
             if (single.bondState != BluetoothDevice.BOND_BONDED ||
                 profile.getConnectionState(single) != BluetoothProfile.STATE_CONNECTED) return null
             val id = headsetIdentity(single.address) ?: return null
-            CallEndpoint(id, single.name.orEmpty().take(80), profile.isAudioConnected(single))
+            MediaEndpoint(id, single.name.orEmpty().take(80))
         }.getOrNull()
     }
 }
-
-internal fun AudioChoice.matchesProfile(endpoint: CallEndpoint?, requireAudio: Boolean): Boolean =
-    viaProfile && bluetooth && identity != null && endpoint?.address == identity &&
-        (!requireAudio || endpoint.carryingAudio)

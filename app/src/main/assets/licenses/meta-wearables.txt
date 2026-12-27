@@ -1,0 +1,8 @@
+Meta Wearables Device Access Toolkit for Android 1.2.0
+Camera and core libraries by Meta Platforms, Inc.
+https://github.com/meta/meta-wearables-dat-android
+
+DEVELOPER TERMS
+
+By using the Wearables Device Access Toolkit, you agree to our Meta Wearables Developer Terms (https://wearables.developer.meta.com/terms),
+including our Acceptable Use Policy (https://wearables.developer.meta.com/acceptable-use-policy).

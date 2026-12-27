@@ -151,9 +151,9 @@ internal fun MessagesPage(view: PrismViewModel, open: (NavKey) -> Unit, back: ()
         }
         if (note.isNotBlank()) Note(note, color = Ice)
         Section("Hands-free messages")
-        Note("Try “Hey Meta, WhatsApp Alex saying I’m on my way.” For prompts, say “Hey Meta, send a WhatsApp message.” Listen to the readback before saying “send it” or “cancel”. Voice sending needs a linked device or an eligible notification. Live audio has no message commands.")
+        Note("Try “${LocalStyle.current.phrase}, WhatsApp Alex saying I’m on my way.” For prompts, say “${LocalStyle.current.phrase}, send a WhatsApp message.” Listen to the readback before saying “send it” or “cancel”. Voice sending needs a linked device or an eligible notification. Live audio has no message commands.")
         if (route != Route.DIRECT) {
-            Detail(Icons.Ear, "Hands-free with Prism", "Detect “Hey Meta” on this phone.") { open(HandsFreeKey) }
+            Detail(Icons.Ear, "Hands-free with Prism", "Detect “${LocalStyle.current.phrase}” on this phone.") { open(HandsFreeKey) }
         }
         Group {
             Detail(Icons.People, if (contacts) "Contacts allowed" else "Use contact names",

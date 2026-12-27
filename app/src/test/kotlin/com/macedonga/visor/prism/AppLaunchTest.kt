@@ -115,7 +115,7 @@ class AppLaunchTest {
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Glasses").performClick()
         ui.onNodeWithText("Hands-free").performClick()
-        ui.onNodeWithText("“Hey Meta”").assertIsDisplayed()
+        ui.onNodeWithText("“Hey Jarvis”").assertIsDisplayed()
         ui.onNodeWithText("ChatGPT").assertIsDisplayed()
         ui.onNodeWithText("Set up auto-listening").assertIsDisplayed()
         ui.onNodeWithText("30 min").assertDoesNotExist()
@@ -137,28 +137,28 @@ class AppLaunchTest {
         }
     }
 
-    private fun simulateCallAudio(address: String) {
+    private fun simulateMediaAudio(address: String) {
         ui.runOnIdle {
             val app = ui.activity.application
             shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
             shadowOf(app.getSystemService(BluetoothManager::class.java).adapter).setState(BluetoothAdapter.STATE_ON)
-            val audio = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO).build()
+            val audio = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP).build()
             val port = ReflectionHelpers.getField<Any>(audio, "mPort")
             ReflectionHelpers.setField(port, "mAddress", address)
             ReflectionHelpers.setField(port, "mName", "Ray-Ban Meta 1234")
-            shadowOf(app.getSystemService(AudioManager::class.java)).setAvailableCommunicationDevices(listOf(audio))
+            shadowOf(app.getSystemService(AudioManager::class.java)).setOutputDevices(listOf(audio))
         }
         ui.onNodeWithText("Glasses").performClick()
         ui.onNodeWithText("Pair glasses with Prism").performScrollTo().performClick()
-        ui.onNodeWithText("Connected for calls").assertIsDisplayed()
+        ui.onNodeWithText("Connected for media").assertIsDisplayed()
         ui.onNodeWithText("Ray-Ban Meta 1234").performClick()
         if (headsetIdentity(address) == null) ui.onNodeWithText("Hands-free").assertIsDisplayed()
         else ui.onNodeWithText("Setup & permissions").assertIsDisplayed()
     }
 
     @Test fun connectedGlassesLeadToOfflineCheckAndChatGptWithoutTakingControl() {
-        simulateCallAudio("AA:BB:CC:00:11:22")
-        ui.onNodeWithText("Connected for calls").assertIsDisplayed()
+        simulateMediaAudio("AA:BB:CC:00:11:22")
+        ui.onNodeWithText("Connected for media").assertIsDisplayed()
         ui.onNodeWithText("Allow voice permissions").assertIsDisplayed()
         ui.runOnIdle {
             val view = ViewModelProvider(ui.activity)[PrismViewModel::class.java]
@@ -172,7 +172,7 @@ class AppLaunchTest {
     }
 
     @Test fun hiddenBluetoothAddressIsNeverSavedOrAssignedToTheTile() {
-        simulateCallAudio("02:00:00:00:00:00")
+        simulateMediaAudio("02:00:00:00:00:00")
         ui.onNodeWithText("Connected · Only for this session").assertIsDisplayed()
         ui.onNodeWithText("Start from Quick Settings").assertDoesNotExist()
         ui.onNodeWithText("Listen on connect").assertDoesNotExist()
@@ -193,17 +193,17 @@ class AppLaunchTest {
             view.store.update { it.copy(chatGpt = "example@fixture.invalid", model = "Test model") }
             view.store.answer(view.store.config.value.service, true)
         }
-        simulateCallAudio("AA:BB:CC:00:11:22")
+        simulateMediaAudio("AA:BB:CC:00:11:22")
         ui.onNodeWithText("Enable auto-listening").performScrollTo().assertIsDisplayed()
         capture("auto-setup")
-        ui.onNodeWithText("Test “Hey Meta” offline").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Test “Hey Jarvis” offline").performScrollTo().assertIsDisplayed()
         ui.runOnIdle {
             assertNull(AutoListen(ui.activity).read())
             assertFalse(ViewModelProvider(ui.activity)[PrismViewModel::class.java].talk.state.value.active)
         }
         ui.onNodeWithText("Enable auto-listening").performScrollTo().performClick()
         ui.onNodeWithText("Waiting for glasses").performScrollTo().assertIsDisplayed()
-        ui.onNodeWithText("Open conversation").performScrollTo().performClick()
+        ui.onNodeWithText("Manage hands-free").performScrollTo().performClick()
         ui.onNodeWithText("Waiting for glasses").assertIsDisplayed()
         ui.onNodeWithText("Pause").assertIsDisplayed()
         capture("auto-standby")
@@ -214,9 +214,47 @@ class AppLaunchTest {
             assertNull(view.talk.requested)
             assertFalse(view.connection.running.value)
         }
-        ui.onNodeWithText("Turn off auto-listening").performClick()
+        ui.onNodeWithText("Turn off auto-listening").performScrollTo().performClick()
         ui.onNodeWithText("Talk").assertIsDisplayed()
         ui.runOnIdle { assertNull(AutoListen(ui.activity).read()) }
+    }
+
+    @Test fun changeWakeNameBeforeGrantingAnyPhoneAccess() {
+        ui.onNodeWithText("Set up Prism").performScrollTo().performClick()
+        ui.onNodeWithText("Wake phrase").performScrollTo().performClick()
+        ui.onNodeWithText("Hey Meta").performScrollTo().assertIsDisplayed()
+        capture("wake")
+        ui.onNodeWithText("Custom name").performScrollTo().performClick()
+        ui.onNodeWithText("Save wake phrase").assertIsNotEnabled()
+        ui.onNode(hasSetTextAction()).performTextInput("Cody")
+        ui.onNodeWithText("Hey Cody").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Save wake phrase").performScrollTo().performClick()
+        ui.onNodeWithText("Hey Cody").performScrollTo().assertIsDisplayed()
+        ui.runOnIdle {
+            assertEquals("Cody", Personalisation.read(ui.activity).wakeName)
+            assertNull(AutoListen(ui.activity).read())
+        }
+        ui.onNodeWithText("Wake phrase").performScrollTo().performClick()
+        ui.onNodeWithText("Hey Meta").performScrollTo().performClick()
+        ui.onNodeWithText("Save wake phrase").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals("Meta", Personalisation.read(ui.activity).wakeName) }
+    }
+
+    @Test fun glassesCameraDoesNotAskForPhoneCameraOrStartAService() {
+        ui.onNodeWithText("Glasses").performClick()
+        ui.onNodeWithText("Glasses camera").performScrollTo().performClick()
+        ui.onNodeWithText("Ask about your view").assertIsDisplayed()
+        ui.onNodeWithText("what am I looking at?", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("Voice still works with Prism alone.", substring = true).performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Allow glasses camera").assertDoesNotExist()
+        capture("glasses-camera")
+        ui.runOnIdle {
+            val view = ViewModelProvider(ui.activity)[PrismViewModel::class.java]
+            assertFalse(view.talk.state.value.active)
+            assertNull(view.vision.approved.value)
+            assertFalse(view.connection.running.value)
+            assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED, ui.activity.checkSelfPermission(Manifest.permission.CAMERA))
+        }
     }
 
     @Test fun appearanceAndVoicesAreEditableWithoutMicrophonePermission() {
@@ -338,7 +376,7 @@ class AppLaunchTest {
     }
 
     @Test fun anExistingGrantAndApprovedAssistantResumeOnVisibleLaunchOnly() {
-        simulateCallAudio("AA:BB:CC:00:11:22")
+        simulateMediaAudio("AA:BB:CC:00:11:22")
         ui.runOnIdle {
             val view = ViewModelProvider(ui.activity)[PrismViewModel::class.java]
             shadowOf(ui.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO,

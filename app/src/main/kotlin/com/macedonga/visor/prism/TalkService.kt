@@ -30,7 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-enum class VoicePhase { IDLE, WAITING, OPENING, ARMED, LISTENING, THINKING, SPEAKING, ENDED }
+enum class VoicePhase { IDLE, WAITING, OPENING, ARMED, LISTENING, LOOKING, THINKING, SPEAKING, ENDED }
 
 enum class WakeDuration(val label: String, val minutes: Int) {
     HALF_HOUR("30 min", 30), HOUR("1 hour", 60), MANUAL("Until stopped", 0), TEST("Offline test · 1 min", 1);
@@ -63,6 +63,7 @@ data class VoiceState(
 class TalkController @Inject constructor(@ApplicationContext private val context: Context) {
     internal val current = MutableStateFlow(VoiceState())
     val state = current.asStateFlow()
+    internal var reconfigure: (() -> Unit)? = null
     internal var interrupt: (() -> Unit)? = null
     internal var muteChanged: (() -> Unit)? = null
     internal var stopNow: ((String) -> Unit)? = null
@@ -169,6 +170,7 @@ class TalkService : Service() {
     @Inject lateinit var config: AssistantConfigStore
     @Inject lateinit var plan: ChatGptPlan
     @Inject lateinit var messages: WhatsAppOutbox
+    @Inject lateinit var vision: GlassesVision
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val screen get() = controller.current
     private val auto by lazy { AutoListen(this) }
@@ -176,12 +178,13 @@ class TalkService : Service() {
     private var session: AudioSession? = null
     internal var newSession: (AudioChoice, Boolean) -> AudioSession = { device, live ->
         TalkSession(this, controller, config, plan, messages, device, live, ::updateNotification,
-            ::end, { reason -> watcher?.interrupted() ?: end(reason) },
-            refreshSettings = {
+            ::end, { reason -> lastProblem = reason; watcher?.interrupted() ?: end(reason) },
+            lens = vision.lens, refreshSettings = {
                 standby(Standby.SETTLING)
                 watcher?.changed()
             })
     }
+    private var lastProblem = ""
     private var closing = false
     private val restart get() = if (watcher != null && !closing) START_STICKY else START_NOT_STICKY
 
@@ -237,6 +240,11 @@ class TalkService : Service() {
             controller.stopNow = ::end
             controller.muteChanged = { monitor.pause(screen.value.muted) }
             controller.connectionChanged = monitor::signal
+            controller.reconfigure = {
+                if (session != null) standby(Standby.SETTLING)
+                monitor.retry()
+                updateNotification()
+            }
             controller.interrupt = { if (screen.value.waiting) monitor.retry() else session?.cut() }
             try {
                 monitor.start()
@@ -262,7 +270,9 @@ class TalkService : Service() {
     }
 
     internal var foreground: (Notification) -> Unit = { notice ->
-        startForeground(42, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        val connected = if (screen.value.handsFree || controller.requested?.bluetooth == true)
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+        startForeground(42, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or connected)
     }
 
     private fun promote(recover: AutoGrant? = null): Boolean = try {
@@ -309,12 +319,17 @@ class TalkService : Service() {
         if (closing || !screen.value.active) return
         val target = auto.read()?.headset ?: return end("Saved device changed.")
         closeSession()
-        if (screen.value.standby == reason && screen.value.waiting) return
+        if (reason != Standby.RETRYING && reason != Standby.BLOCKED) lastProblem = ""
+        val message = if (reason == Standby.SETUP) config.config.value.let {
+            it.voiceSetupHelp(config.allows(it.service))
+        } else lastProblem
+        if (screen.value.standby == reason && screen.value.waiting && screen.value.message == message) return
         controller.waiting(target, reason)
+        if (message.isNotEmpty()) screen.update { it.copy(message = message) }
         updateNotification()
     }
 
-    // Swiping the task away ends a normal call. Listen on connect has its own persistent
+    // Swiping the task away ends a manual conversation. Listen on connect has its own persistent
     // notification and an explicit off action, independent of the app's task.
     override fun onTaskRemoved(rootIntent: Intent?) {
         if (watcher == null) end("Conversation ended.")
@@ -331,6 +346,7 @@ class TalkService : Service() {
     }
 
     private fun release() {
+        controller.reconfigure = null
         controller.interrupt = null
         controller.muteChanged = null
         controller.stopNow = null
@@ -368,8 +384,10 @@ class TalkService : Service() {
             ?: PendingIntent.getService(this, 83, Intent(this, TalkService::class.java).setAction("end"), flags)
         val mute = grant?.let { controlAction(this, it, if (state.muted) AutoListen.UNPAUSE else AutoListen.PAUSE) }
             ?: PendingIntent.getService(this, 84, Intent(this, TalkService::class.java).setAction("mute"), flags)
+        val phrase = Personalisation.read(this).phrase
         val title = when {
-            !state.handsFree -> "Prism voice is active"
+            state.phase == VoicePhase.LOOKING -> "Prism · Using the glasses camera"
+            !state.handsFree -> "Prism · Phone microphone active"
             state.automatic && state.muted -> "Prism · Auto-listening paused"
             state.standby == Standby.SYSTEM_MUTED -> "Prism · Phone microphone muted"
             state.standby == Standby.BUSY -> "Prism · Waiting for call to end"
@@ -379,16 +397,19 @@ class TalkService : Service() {
             state.muted -> "Prism · Microphone muted"
             state.testOnly -> "Prism · Offline microphone test"
             state.phase == VoicePhase.OPENING -> "Prism · Preparing offline speech"
-            else -> "Prism · “Hey Meta” is active"
+            state.phase == VoicePhase.ARMED -> "Prism · Say “$phrase”"
+            state.phase == VoicePhase.SPEAKING -> "Prism · Speaking"
+            state.phase == VoicePhase.THINKING -> "Prism · Thinking"
+            else -> "Prism · Listening"
         }
         return Notification.Builder(this, "prism_voice")
             .setSmallIcon(R.drawable.ic_stat_visor).setOngoing(true).setOnlyAlertOnce(true).setContentTitle(title)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentText(when {
-                state.waiting -> state.standby?.explanation ?: "Mic off"
+                state.waiting -> state.message.ifBlank { state.standby?.explanation ?: "Mic off" }
                 state.automatic && state.phase == VoicePhase.OPENING -> "Connecting to your saved glasses"
-                state.automatic -> "Hey Meta · " + config.config.value.provider.label + " on your glasses"
-                state.handsFree -> "Bluetooth hands-free · Tap to open"
+                state.automatic -> "Phone mic · " + config.config.value.provider.label + " on your glasses"
+                state.handsFree -> "Phone mic · Replies in your glasses"
                 else -> "Tap to return to the conversation"
             })
             .setContentIntent(open)
@@ -396,6 +417,11 @@ class TalkService : Service() {
             .apply { if (state.handsFree) addAction(Notification.Action.Builder(null,
                 if (state.automatic) (if (state.muted) "Resume" else "Pause")
                 else if (state.muted) "Unmute" else "Mute", mute).build()) }
-            .addAction(Notification.Action.Builder(null, if (state.automatic) "Turn off" else "End session", end).build()).build()
+            .addAction(Notification.Action.Builder(null, when {
+                state.automatic -> "Turn off"
+                state.testOnly -> "Finish test"
+                state.handsFree -> "Stop listening"
+                else -> "End session"
+            }, end).build()).build()
     }
 }

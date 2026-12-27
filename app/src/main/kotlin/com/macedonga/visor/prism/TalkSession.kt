@@ -2,18 +2,18 @@
 package com.macedonga.visor.prism
 
 import android.content.Context
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.macedonga.visor.core.assistant.AssistantConfig
 import com.macedonga.visor.core.assistant.AssistantConfigStore
 import com.macedonga.visor.core.assistant.BluetoothLive
-import com.macedonga.visor.core.assistant.ChatGptPlan
+import com.macedonga.visor.core.assistant.VoicePlan
 import com.macedonga.visor.core.assistant.Exchange
 import com.macedonga.visor.core.assistant.GlassesEars
 import com.macedonga.visor.core.assistant.QuickVoice
+import com.macedonga.visor.core.assistant.Provider
+import com.macedonga.visor.core.assistant.VisualQuestion
 import com.macedonga.visor.core.assistant.liveService
 import com.macedonga.visor.core.assistant.service
 import java.util.Locale
@@ -49,7 +49,7 @@ internal class TalkSession(
     private val context: Context,
     private val controller: TalkController,
     private val config: AssistantConfigStore,
-    private val plan: ChatGptPlan,
+    private val plan: VoicePlan,
     private val messages: WhatsAppOutbox,
     override val source: AudioChoice,
     private val useLive: Boolean,
@@ -58,13 +58,14 @@ internal class TalkSession(
     private val lost: (String) -> Unit,
     private val refreshSettings: (() -> Unit)? = null,
     private val useNeural: Boolean = true,
+    private val lens: GlassesLens? = null,
     private val openAudio: (() -> Unit) -> SessionAudio = { VoiceAudio(context, source, it) },
     private val openWake: (CoroutineScope, (WakeEvent) -> Unit, () -> Unit) -> WakeInput = { owner, event, failed ->
-        WakeListener(owner, context.assets, event, failed)
+        WakeListener(owner, context.assets, event, failed, Personalisation.read(context).wake)
     },
-    private val openSpeaker: (CoroutineScope, SessionAudio, (String) -> Unit, (String) -> Unit, () -> Unit) -> NeuralSpeaker =
+    private val openSpeaker: (CoroutineScope, SessionAudio, (String) -> Unit, (String) -> Unit, (String) -> Unit) -> NeuralSpeaker =
         { owner, device, started, done, failed ->
-            NeuralSpeaker(owner, context, device.attributes, device::outputValid, started, done, failed)
+            NeuralSpeaker(owner, context, device.attributes, device::outputValid, started, done, failed, playback = device.playback)
         },
 ) : AudioSession {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -73,18 +74,20 @@ internal class TalkSession(
     private var ears: GlassesEars? = null
     private var listener: WakeInput? = null
     private var rearm: Job? = null
-    private var signal: ToneGenerator? = null
+    private var signal: ClipOutput? = null
+    private var cue: Job? = null
     private var live: BluetoothLive? = null
     private var speaker: LiveSpeaker? = null
     private var tts: TextToSpeech? = null
     private var voice: NeuralSpeaker? = null
     private var job: Job? = null
-    private var turn = 0
+    @Volatile private var turn = 0
     private val pending = mutableSetOf<String>()
     private val recent = ArrayDeque<Exchange>()
     private val switching by lazy { VoiceSwitch(config, shortcuts = { Personalisation.read(context).shortcuts(it) }) }
     private var selectedAssistant: AssistantConfig? = null
     private var applyingSwitch = false
+    @Volatile private var looking = false
     private var first = false
     private var finished = false
     private var askedAt = 0L
@@ -98,9 +101,12 @@ internal class TalkSession(
     }
 
     override fun muteChanged() {
+        if (looking && screen.value.muted) resetListening()
         if (listener == null) return
         if (screen.value.muted) {
             listener?.pause()
+            cue?.cancel()
+            signal?.silence()
             cancelLocal()
         }
         if (ready && screen.value.phase in setOf(VoicePhase.ARMED, VoicePhase.LISTENING)) armInput()
@@ -130,7 +136,7 @@ internal class TalkSession(
         val offline = !useLive && (wake != null || chosen.talkLocale().language == "en")
         if (offline) {
             listener = openWake(scope, ::onWakeEvent) {
-                interrupted("Offline speech was interrupted. Check the glasses connection.")
+                interrupted("Offline speech stopped. Reopen Prism and check the microphone.")
             }
         }
         if (!offlineTest) scope.launch {
@@ -150,7 +156,7 @@ internal class TalkSession(
                     audioOperation { device.acquire() }
                     openLive()
                 } else coroutineScope {
-                    // Prepare local speech while Android negotiates the Bluetooth voice route.
+                    // Load speech models while checking the selected media connection.
                     val audio = async { audioOperation { device.acquire() } }
                     openTurns()
                     listener?.awaitReady()
@@ -165,17 +171,21 @@ internal class TalkSession(
                 audioOperation {
                     device.capture { block, peak ->
                         if (offline && frame == 0) scope.launch {
-                            // Announce readiness only after capture verifies the actual Bluetooth microphone.
+                            // Arm only after capture verifies the built-in microphone.
                             ready = true
                             armInput()
-                            if (wake != null && !screen.value.muted) tone()
+                            if (offlineTest && !screen.value.muted) tone()
                         }
                         val s = screen.value
                         if (closing || !s.active || s.waiting) return@capture
                         val send = !s.muted && (useLive || s.phase == VoicePhase.LISTENING)
-                        if (frame++ % 4 == 0) screen.update {
+                        // Keep normal standby still. Show microphone activity only during the
+                        // one-minute check or an explicit conversation, independent of what is sent.
+                        if (frame++ % 4 == 0 && (send || s.testOnly || s.level > 0)) screen.update {
+                            val show = !it.muted && (it.testOnly && it.phase == VoicePhase.ARMED ||
+                                it.phase == VoicePhase.LISTENING || useLive)
                             if (closing || it.waiting || !it.active) it
-                            else it.copy(level = if (send) (peak / 110).coerceAtMost(100) else 0)
+                            else it.copy(level = if (show) (peak / 110).coerceAtMost(100) else 0)
                         }
                         if (useLive) live?.input(if (send) block else ShortArray(block.size))
                         else if (offline) {
@@ -211,7 +221,7 @@ internal class TalkSession(
     }
 
     private suspend fun openLive() {
-        val output = LiveSpeaker(scope, started = {
+        val output = LiveSpeaker(scope, route?.playback, started = {
             lastActivity = now()
             screen.update { it.copy(phase = VoicePhase.SPEAKING) }
         }, fail = { end("Live playback was interrupted.") })
@@ -228,9 +238,11 @@ internal class TalkSession(
     private fun speechStarted(id: String) {
         scope.launch {
             if (id !in pending || closing) return@launch
+            val entering = screen.value.phase != VoicePhase.SPEAKING
             val ms = if (first) now() - askedAt else screen.value.firstSoundMs
             first = false
             screen.update { it.copy(phase = VoicePhase.SPEAKING, firstSoundMs = ms) }
+            if (entering && screen.value.handsFree) updateNotification()
         }
     }
 
@@ -239,6 +251,8 @@ internal class TalkSession(
     }
 
     private fun speak(text: String, id: String, flush: Boolean = false): Boolean {
+        cue?.cancel()
+        signal?.silence()
         val output = voice
         if (output != null) {
             if (flush) output.stop()
@@ -280,9 +294,7 @@ internal class TalkSession(
         else config.config.value.talkLocale()
         if (useNeural && locale.language == "en") {
             val device = requireNotNull(route)
-            voice = openSpeaker(scope, device, ::speechStarted, ::speechFinished) {
-                interrupted("Voice playback stopped. Check your audio connection.")
-            }
+            voice = openSpeaker(scope, device, ::speechStarted, ::speechFinished, ::interrupted)
         } else openAndroidVoice(locale)
         // English speech stays on the phone. Never start a second recogniser alongside the local one.
         if (listener != null) return
@@ -322,17 +334,31 @@ internal class TalkSession(
 
     private fun tone() {
         if (!Personalisation.read(context).chimes) return
-        runCatching {
-            if (signal == null) signal = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 30)
-            signal?.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
+        val device = route ?: return
+        val out = signal ?: ClipPlayer(device.attributes, device::outputValid, device.playback).also { signal = it }
+        cue?.cancel()
+        cue = scope.launch(Dispatchers.IO) {
+            // A brief, softly gated prompt on the same verified output as the voice.
+            val clip = VoiceClip(ShortArray(1920) { index ->
+                val envelope = kotlin.math.sin(Math.PI * index / 1920)
+                (3100 * envelope * envelope * kotlin.math.sin(2 * Math.PI * index * 830 / 24000)).toInt().toShort()
+            }, 24000)
+            try {
+                out.play(clip, { isActive && !closing && !screen.value.muted }) {}
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // A missing cue alone never tears down a healthy session.
+            }
         }
     }
 
     private fun onWakeEvent(event: WakeEvent) {
         if (closing || !screen.value.active || screen.value.muted) return
         when (event) {
-            WakeEvent.Detected -> screen.update {
-                it.copy(phase = VoicePhase.LISTENING, heard = "", answer = "", firstSoundMs = null)
+            WakeEvent.Detected -> {
+                screen.update { it.copy(phase = VoicePhase.LISTENING, heard = "", answer = "", firstSoundMs = null) }
+                updateNotification()
             }
             WakeEvent.Prompt -> tone()
             WakeEvent.Expired -> {
@@ -358,6 +384,7 @@ internal class TalkSession(
         val buffer = VoiceBuffer()
         val response = StringBuilder()
         screen.update { it.copy(phase = VoicePhase.THINKING, heard = question, answer = "", firstSoundMs = null, level = 0) }
+        if (screen.value.handsFree) updateNotification()
         fun chunk(delta: String, last: Boolean) {
             if (id != turn || closing || !screen.value.active) return
             response.append(delta)
@@ -377,15 +404,32 @@ internal class TalkSession(
         }
         if (screen.value.testOnly) {
             // End locally before any account, message, switching or network operation.
-            chunk("I heard you. Your microphone and wake phrase are working.", true)
+            chunk("Yes, I can hear you.", true)
             return
         }
         job = scope.launch {
             var askingAssistant = false
+            var photoTurn = false
+            var deadline: Job? = null
+            fun startRequest() {
+                askingAssistant = true
+                if (listener == null) return
+                val provider = config.config.value.provider
+                // A slow model, token renewal or socket must not leave the offline wake detector
+                // suspended. The timer belongs to the session so a blocked reader cannot delay it.
+                // Stop timing once there is something to say. Long, streaming answers can continue.
+                deadline = scope.launch timer@{
+                    delay(15_000)
+                    if (id != turn || closing || !first || finished || pending.isNotEmpty()) return@timer
+                    val stalled = job
+                    recoverTurn(spokenFailure(java.net.SocketTimeoutException(), provider, photoTurn))
+                    stalled?.cancel()
+                }
+            }
             try {
                 val message = messages.voice(Origin.TALK, question)
                 if (message != null) switching.clear()
-                val local = message ?: switching.hear(question, context.directGlasses()) { target ->
+                val command = message ?: switching.hear(question, context.directGlasses()) { target ->
                     applyingSwitch = true
                     try {
                         recent.clear()
@@ -395,14 +439,51 @@ internal class TalkSession(
                         applyingSwitch = false
                     }
                 }
+                val local = command ?: if (!localOnly && listener != null) instantReply(question) else null
                 if (local != null) {
                     chunk(local, true)
                 } else if (localOnly) {
                     // Delayed, expired or unrecognised replies must never become AI questions.
                     cancelLocal()
                     chunk("Cancelled.", true)
+                } else if (VisualQuestion.matches(question)) {
+                    photoTurn = true
+                    val selected = config.config.value
+                    if (!source.bluetooth || lens == null) throw CameraProblem(CAMERA_SETUP)
+                    if (selected.provider != Provider.CHATGPT)
+                        throw CameraProblem("Switch to ChatGPT in Prism to ask about your glasses view.")
+                    if (!selected.vision) throw CameraProblem("Enable visual questions in Prism’s glasses camera settings.")
+                    if (!selected.enabled || !selected.readyForVoice || !config.allows(selected.service))
+                        throw CameraProblem("Sign in to ChatGPT and allow sharing in Prism first.")
+                    fun active(): Boolean {
+                        val state = screen.value
+                        return id == turn && !closing && state.active && !state.muted && !state.waiting &&
+                            route?.outputValid() == true && config.config.value == selected && config.allows(selected.service)
+                    }
+                    if (!active()) throw CameraProblem(CAMERA_INTERRUPTED)
+                    looking = true
+                    screen.update { it.copy(phase = VoicePhase.LOOKING) }
+                    updateNotification()
+                    try {
+                        val frame = lens.take(source, ::active)
+                        try {
+                            if (!active() || !frame.allowed()) throw CameraProblem(CAMERA_INTERRUPTED)
+                            screen.update { it.copy(phase = VoicePhase.THINKING) }
+                            updateNotification()
+                            startRequest()
+                            QuickVoice(config, plan).describe(question, frame.jpeg, { active() && frame.allowed() }) { part ->
+                                scope.launch { if (active()) chunk(part, false) }
+                            }
+                            if (!active()) throw CameraProblem(CAMERA_INTERRUPTED)
+                            chunk("", true)
+                        } finally {
+                            frame.jpeg.fill(0)
+                        }
+                    } finally {
+                        if (id == turn) looking = false
+                    }
                 } else {
-                    askingAssistant = true
+                    startRequest()
                     val result = QuickVoice(config, plan).answer(question, recent.toList()) { part ->
                         scope.launch { chunk(part, false) }
                     }
@@ -413,15 +494,17 @@ internal class TalkSession(
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 if (closing || id != turn) return@launch
                 val problem = when {
+                    error is CameraProblem -> error.spoken
+                    photoTurn && !askingAssistant -> NO_PHOTO
                     !askingAssistant -> "I couldn’t finish that command. Check WhatsApp before sending again."
-                    plan.limited.value -> "ChatGPT usage limit reached. Manage usage in your account."
-                    plan.notShared.value -> "Allow Prism to use your ChatGPT plan in Usage settings."
-                    else -> "I couldn’t get an answer. Check your connection and assistant settings."
+                    else -> spokenFailure(error, config.config.value.provider, photoTurn)
                 }
-                if (screen.value.automatic) recoverTurn(problem) else end(problem)
+                if (listener != null) recoverTurn(problem) else end(problem)
+            } finally {
+                deadline?.cancel()
             }
         }
     }
@@ -430,12 +513,14 @@ internal class TalkSession(
     private fun recoverTurn(problem: String) {
         // Invalidate late streamed text, unfinished speech and every local confirmation.
         val notice = "interrupted-${++turn}"
+        looking = false
         cancelLocal()
         pending.clear()
         pending.add(notice)
         first = false
         finished = true
-        screen.update { it.copy(answer = problem, firstSoundMs = null) }
+        screen.update { it.copy(phase = VoicePhase.THINKING, answer = problem, firstSoundMs = null) }
+        updateNotification()
         // The normal utterance completion callback rearms the offline wake detector.
         if (!speak(problem, notice, flush = true)) {
             interrupted("Couldn’t play the spoken answer.")
@@ -457,7 +542,10 @@ internal class TalkSession(
 
     private fun resetListening() {
         turn++
+        looking = false
         job?.cancel()
+        cue?.cancel()
+        signal?.silence()
         switching.clear()
         pending.clear()
         tts?.stop()
@@ -498,7 +586,7 @@ internal class TalkSession(
         runCatching { speaker?.cut() }
         route?.release()
         listener?.close()
-        runCatching { signal?.release() }
+        signal?.silence()
         runCatching { ears?.stop() }
         runCatching { live?.close() }
         runCatching { speaker?.close() }

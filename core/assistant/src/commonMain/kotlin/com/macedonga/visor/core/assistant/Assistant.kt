@@ -533,8 +533,13 @@ class Assistant(
     }
 
     /** A photo this side is waiting for, for one interaction. */
-    private class PendingImage(val interaction: String) {
-        val image = CompletableDeferred<ByteArray>()
+    private val photoLock = Any()
+    private class PendingImage(
+        val interaction: String, val strict: Boolean, val expected: String,
+        val mux: DataXConnection, val sequence: Long,
+    ) {
+        val image = CompletableDeferred<ByteArray?>()
+        @Volatile var sharingOffer: Any? = null
         // What came while the photo was awaited, by source, for the log when none did.
         private val seen = ConcurrentHashMap<String, Int>()
         fun saw(source: String) { synchronized(seen) { seen[source] = (seen[source] ?: 0) + 1 } }
@@ -615,9 +620,13 @@ class Assistant(
             }
         }
         scope.launch {
-            glassesPhotos.arrived.collect { (id, bytes) ->
-                pending?.saw("svc53")
-                if (pending != null && offerImage(bytes, "svc53 photo $id")) glassesPhotos.take(id)
+            glassesPhotos.arrived.collect { photo ->
+                val wait = pending ?: return@collect
+                if (wait.mux !== photo.source || link?.mux !== wait.mux) return@collect
+                wait.saw("svc53")
+                if (wait.expected.isNotEmpty() && !wait.expected.equals(photo.id, ignoreCase = true)) return@collect
+                if (wait.strict && wait.expected.isEmpty() && photo.sequence <= wait.sequence) return@collect
+                if (offerImage(photo.bytes, "svc53", wait)) glassesPhotos.take(photo.id, photo.source)
             }
         }
         // A day's lines are written again once its latest conversation has closed.
@@ -644,17 +653,30 @@ class Assistant(
     // media import refuses.
 
     /** Whether a file of [size] bytes offered in [namespace] is taken for the photo; [sharing] in the sharing namespace. */
-    internal fun wantsFile(namespace: String, size: Long, sharing: Boolean): Boolean {
+    internal fun wantsFile(namespace: String, size: Long, sharing: Boolean, offer: Any): Boolean {
         pending?.saw("airship")
-        val waiting = (pending != null && size < PHOTO_MAX_BYTES) ||
+        val expected = pending
+        if (expected?.strict == true) {
+            if (!sharing || expected.expected.isNotEmpty() || size !in 1L until PHOTO_MAX_BYTES) return false
+            expected.sharingOffer = offer
+            return true
+        }
+        val waiting = (expected != null && size < PHOTO_MAX_BYTES) ||
             (sharing && store.config.value.enabled && size < EARLY_MAX_BYTES)
         if (waiting) say("Taking ${size / 1000} KB in namespace \"$namespace\" for the photo")
         return waiting
     }
 
     /** A file taken for the photo, for the question waiting or the one about to come; decoded off the reader. */
-    internal fun takeFile(bytes: ByteArray, namespace: String) {
+    internal fun takeFile(bytes: ByteArray, namespace: String, offer: Any, verified: Boolean) {
         val got = EarlyImage(bytes, "airship \"$namespace\"")
+        val atArrival = pending
+        if (atArrival?.strict == true) {
+            // Never attach a file offered before this question or a corrupt transfer.
+            if (verified && atArrival.sharingOffer === offer && atArrival.expected.isEmpty())
+                scope.launch { offerImage(bytes, got.from, atArrival) }
+            return
+        }
         early = got
         scope.launch { offerEarly(got) }
         scope.launch {
@@ -665,9 +687,10 @@ class Assistant(
 
     /** A media file of [size] bytes, before the import has it: [read] when a question waits for its photo. */
     internal fun peekFile(size: Long, read: () -> ByteArray) {
-        if (pending == null || size >= PHOTO_MAX_BYTES) return
+        val wait = pending ?: return
+        if (wait.strict || size >= PHOTO_MAX_BYTES) return
         val bytes = read()
-        scope.launch { offerImage(bytes, "the media namespace") }
+        scope.launch { offerImage(bytes, "the media namespace", wait) }
     }
 
     private fun say(text: String) {
@@ -706,12 +729,21 @@ class Assistant(
 
     /** The link went or is replaced: its partner sessions end and the ears for its microphone stop. */
     private fun dropLink() {
+        val (previous, interrupted) = synchronized(photoLock) {
+            val previous = link
+            link = null
+            val waiting = pending
+            pending = null
+            early = null
+            glassesPhotos.clear()
+            previous to waiting
+        }
+        interrupted?.image?.complete(null)
         spokenCommands?.reset()
-        link?.let { k -> k.partnerSessions.values.forEach(k::end) }
-        if (link != null) start?.stopped()
+        previous?.let { k -> k.partnerSessions.values.forEach(k::end) }
+        if (previous != null) start?.stopped()
         ears?.stop()
         ears = null
-        link = null
     }
 
     /** Register m0 and s0, declare the companion's resources, announce a session. */
@@ -1577,15 +1609,27 @@ class Assistant(
         }
         setPhase(l, AssistantPhase.THINKING)
         var problem = ""
-        // During the Live every question comes with the picture: the wearer is showing it.
-        val live = if (store.config.value.vision) runCatching { liveFrame() }.getOrNull()?.let { modelJpeg(it) } else null
-        if (live != null) say("Answering with the Live view's picture")
         val partner = interaction in l.partnerTurns
-        val alwaysPhoto = store.config.value.alwaysPhoto
-        val visualQuestion = live != null || (store.config.value.vision &&
-            (alwaysPhoto || visual.glassesCaptured || visual.glassesWantImage || (!partner && audio == null && soundsVisual(transcript))))
-        val image = live ?: if (visualQuestion) photo(l, interaction, visual) else null
-        if (image != null) keepPhoto(turn, image)
+        val options = store.config.value
+        val alwaysPhoto = options.alwaysPhoto
+        val viewQuestion = withoutCustomWake(transcript.ifBlank { fallbackTranscript }).trim().replaceFirst(WAKE_WORD_START, "")
+        val asksForView = VisualQuestion.matches(viewQuestion)
+        val directChatGpt = asksForView && options.provider == Provider.CHATGPT
+        // A general question during an explicit Live retains the Live context. A current-view
+        // request always takes its own fresh photo.
+        val live = if (options.vision && !asksForView) runCatching { liveFrame() }.getOrNull()?.let { modelJpeg(it) } else null
+        if (live != null) say("Answering with the Live view's picture")
+        fun permitted() = link === l && interaction !in l.closed && l.partnerCanAnswer(interaction) &&
+            options == store.config.value && options.enabled && options.vision && options.hasModel && store.allows(options.service)
+        val visualQuestion = live != null || (options.vision && (alwaysPhoto || visual.glassesCaptured ||
+            visual.glassesWantImage || asksForView || (!partner && audio == null &&
+                spoken(l).language != "en" && soundsVisual(transcript))))
+        // A current view must be from this question. Never reuse an anonymous early transfer,
+        // a media import or the last frame of a different live activity.
+        val image = if (asksForView) {
+            if (permitted()) photo(l, interaction, visual, strict = true) else null
+        } else live ?: if (visualQuestion) photo(l, interaction, visual) else null
+        if (image != null && !asksForView) keepPhoto(turn, image)
         fun checkCameraTurn(needsCamera: Boolean = true) {
             check(!needsCamera || store.config.value.vision) { "camera use is disabled" }
             check(link === l && interaction !in l.closed && l.partnerCanAnswer(interaction)) { "the glasses closed this question" }
@@ -1607,7 +1651,7 @@ class Assistant(
             }
         } else null
         // The glasses' OCR of the photo they took comes just after the question; a model without vision has only this.
-        val read = if (visual.glassesCaptured) withTimeoutOrNull(OCR_WAIT_MS) { l.ocrOf(interaction).await() } else null
+        val read = if (!asksForView && visual.glassesCaptured) withTimeoutOrNull(OCR_WAIT_MS) { l.ocrOf(interaction).await() } else null
         val note = listOfNotNull(
             (if (alwaysPhoto && !visual.glassesCaptured && !visual.glassesWantImage) {
                 "A photo from the glasses was requested with this question, but it did not arrive; mention that only if the question needs what the wearer sees."
@@ -1632,6 +1676,12 @@ class Assistant(
             val budget = (processingTimeoutS() ?: FACTORY_PROCESSING_S) * 1000 - DELIVERY_MS
             val left = (budget - (currentTimeMillis() - started)).coerceAtLeast(MIN_MODEL_MS)
             withTimeout(left) {
+                if (asksForView) {
+                    if (!options.vision) return@withTimeout Reply("Visual questions are off. Enable them under Glasses camera in Prism.")
+                    if (!permitted()) return@withTimeout Reply("Check the assistant and camera permissions in Prism.")
+                    if (image == null) return@withTimeout Reply("I didn’t get a new photo from the glasses. Please try again.")
+                    if (directChatGpt) return@withTimeout brain.describe(viewQuestion, image, ::permitted)
+                }
                 brain.answer(withoutCustomWake(transcript), spoken(l), pastOf(turn), image, note, glasses = glasses,
                     canEnd = interaction !in l.partnerTurns, capturePhoto = capturePhoto, cameraAction = cameraForTurn,
                     audio = audio, fallbackQuestion = fallbackTranscript, byPhrase = byPhrase)
@@ -1639,6 +1689,8 @@ class Assistant(
         } catch (error: Exception) {
             problem = error.why() + lanHint(error)
             Reply(fallback(spoken(l), error))
+        } finally {
+            if (directChatGpt) image?.fill(0)
         }
         val text = reply.text
         val diaryText = text.ifEmpty { reply.actions.asAnswer() }
@@ -2019,13 +2071,13 @@ class Assistant(
      * airship. If they did not take one, ask with RemoteImageCaptureRequest (73); they answer 74
      * with the image's id and then send the file.
      */
-    private suspend fun photo(l: Link, interaction: String, visual: Visual): ByteArray? {
+    private suspend fun photo(l: Link, interaction: String, visual: Visual, strict: Boolean = false): ByteArray? {
         // Enabled, the flag may keep the glasses from taking the photo; the log reports it as a possible cause, not a
         // proven one.
         val killswitch = l.onFrameKillswitch[interaction]?.toString() ?: "absent"
         say("Photo for the question: imageUuid ${present(visual.imageUuid)}, captureHandle ${present(visual.captureHandle)}, " +
             "inline ${visual.inline?.let { "${it.size} bytes" } ?: "none"}, MMAI_ONFRAME_KILLSWITCH $killswitch")
-        glassesPhotos.take(visual.imageUuid)?.let { bytes ->
+        glassesPhotos.take(visual.imageUuid, l.mux)?.let { bytes ->
             modelJpeg(bytes)?.let {
                 say("The photo had come already on svc53, ${bytes.size / 1000} KB")
                 return it
@@ -2037,10 +2089,16 @@ class Assistant(
                 return it
             }
         }
-        val waiting = PendingImage(interaction)
-        pending = waiting
+        val waiting = synchronized(photoLock) {
+            if (link !== l || pending != null) return null
+            PendingImage(interaction, strict, visual.imageUuid, l.mux, glassesPhotos.sequence()).also { pending = it }
+        }
         try {
-            early?.let { offerEarly(it) }
+            // Close the race between the first lookup and installing the waiter.
+            if (waiting.expected.isNotEmpty()) glassesPhotos.take(waiting.expected, l.mux)?.let { bytes ->
+                offerImage(bytes, "svc53", waiting)
+            }
+            if (!strict) early?.let { offerEarly(it) }
             if (waiting.image.isCompleted) return waiting.image.await()
             if (!visual.glassesCaptured) {
                 val m0 = l.m0 ?: return null
@@ -2068,26 +2126,30 @@ class Assistant(
             }
             return image
         } finally {
-            if (pending === waiting) pending = null
+            synchronized(photoLock) { if (pending === waiting) pending = null }
         }
     }
 
     /** Hand [bytes] to the question waiting for a photo; true once it has one. */
-    private fun offerImage(bytes: ByteArray, from: String): Boolean {
-        val waiting = pending ?: return false
-        if (waiting.image.isCompleted) return true
+    private fun offerImage(bytes: ByteArray, from: String, waiting: PendingImage): Boolean {
+        if (waiting !== pending || link?.mux !== waiting.mux || waiting.image.isCompleted || bytes.size.toLong() >= PHOTO_MAX_BYTES) return false
         val jpeg = modelJpeg(bytes)
         if (jpeg == null) {
             say("A file of ${bytes.size / 1000} KB from $from is not an image I can read: ${hex(bytes)}")
             return false
         }
-        if (waiting.image.complete(jpeg)) say("Got the photo from $from, ${bytes.size / 1000} KB")
+        if (pending !== waiting || link?.mux !== waiting.mux || !waiting.image.complete(jpeg)) {
+            jpeg.fill(0)
+            return false
+        }
+        say("Got the photo from $from, ${bytes.size / 1000} KB")
         return true
     }
 
     // Used once: a later question must not get it.
     private fun offerEarly(got: EarlyImage) {
-        if (offerImage(got.bytes, got.from) && early === got) early = null
+        val waiting = pending ?: return
+        if (!waiting.strict && offerImage(got.bytes, got.from, waiting) && early === got) early = null
     }
 
     /**

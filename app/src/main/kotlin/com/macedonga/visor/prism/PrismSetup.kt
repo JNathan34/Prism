@@ -222,7 +222,7 @@ internal fun PrismSetup(view: PrismViewModel, open: (NavKey) -> Unit, back: () -
                 val ok = access[need] == true
                 val (icon, name, reason) = when (need) {
                     Need.NEARBY -> Triple(Icons.Glasses, "Nearby devices", "Find and connect your glasses")
-                    Need.MIC -> Triple(Icons.Mic, "Microphone", "Hear “Hey Meta” and your question")
+                    Need.MIC -> Triple(Icons.Mic, "Microphone", "Use the phone mic for “${LocalStyle.current.phrase}”")
                     else -> Triple(Icons.Bell, "Notifications", "See mic status and pause listening")
                 }
                 Detail(icon, name, reason, tint = accent, trailing = { AccessMark(ok) }) {
@@ -240,8 +240,8 @@ internal fun PrismSetup(view: PrismViewModel, open: (NavKey) -> Unit, back: () -
             Group {
                 Detail(Icons.Glasses, device?.name ?: "Pair glasses", when {
                     device == null -> "Select your Wayfarers"
-                    audio != null -> "Connected for calls"
-                    else -> "Saved · Waiting for call audio"
+                    audio != null -> "Connected for media"
+                    else -> "Saved · Waiting for media audio"
                 },
                     tint = accent, trailing = { AccessMark(device != null, "Saved") }) {
                     when {
@@ -255,15 +255,17 @@ internal fun PrismSetup(view: PrismViewModel, open: (NavKey) -> Unit, back: () -
                     tint = accent, leading = { ProviderSymbol(config.provider, 26.dp) },
                     trailing = { AccessMark(ready, "Configured") }) { connect() }
                 Rule()
+                Detail(Icons.Ear, "Wake phrase", LocalStyle.current.phrase) { open(WakeKey) }
+                Rule()
                 Detail(Icons.Apps, "Choose another assistant", tint = accent) { open(ProvidersKey) }
             }
             if (device != null && !enabled && audio == null && access[Need.NEARBY] == true) {
                 if (routes.isNotEmpty()) {
-                    Note("Another call device is connected. If it’s your Wayfarers, select it under Connected for calls.", color = accent)
-                    Action("Check call device", primary = false) {
+                    Note("Another media device is connected. If it’s your Wayfarers, select it under Connected for media.", color = accent)
+                    Action("Check media output", primary = false) {
                         open(BluetoothKey)
                     }
-                } else Note("In Samsung Bluetooth settings, enable Calls for the glasses. Prism can wait until they connect.")
+                } else Note("In Samsung Bluetooth settings, enable Media audio for the glasses. Prism can wait until they connect.")
             }
             when {
                 enabled -> {
@@ -277,9 +279,9 @@ internal fun PrismSetup(view: PrismViewModel, open: (NavKey) -> Unit, back: () -
                 device == null -> Action("Find my glasses", icon = Icons.Glasses) { open(BluetoothKey) }
                 !ready -> Action("Connect " + config.provider.label, icon = Icons.Plug) { connect() }
                 else -> {
-                    Note("Prism listens for “Hey Meta” while your glasses are connected for calls, even when locked. Disconnect to turn the mic off. Taking them off may leave them connected.")
+                    Note("Your phone mic listens for “${LocalStyle.current.phrase}” while the glasses are connected, even when locked. Keep the phone within earshot. Replies play through the glasses.")
                     Note("Wake detection runs locally. " + config.provider.label +
-                        " receives text after waking. Listening uses battery and may pause music. Pause or stop from the notification.")
+                        " receives your question after waking. Music can dip during replies. Pause or stop from the notification.")
                     Detail(Icons.Info, "Voice model terms", "Using these voices means accepting the model’s use restrictions.") { open(VoiceTermsKey) }
                     Action("Enable auto-listening", icon = Icons.Mic) {
                         if (voiceNeeds.all(context::voiceAccess) && device == view.headset.target.value && !view.talk.state.value.active &&
@@ -296,11 +298,11 @@ internal fun PrismSetup(view: PrismViewModel, open: (NavKey) -> Unit, back: () -
                 }
             }
             if (complete && !voice.active && audio != null) {
-                Detail(Icons.Pulse, "Test “Hey Meta” offline", "Try the mic and voice for one minute without sending a question.") {
+                Detail(Icons.Pulse, "Test “${LocalStyle.current.phrase}” offline", "Test the phone mic and the voice in your glasses. Nothing is sent.") {
                     if (device.audio(audioChoices(context)) == audio && voiceNeeds.all(context::voiceAccess)) {
                         view.talk.start(audio, live = false, wake = WakeDuration.TEST)
                         if (view.talk.state.value.active) open(VoiceKey)
-                    } else note = "Check your call connection and voice access."
+                    } else note = "Check your media connection and voice access."
                 }
             }
         }
@@ -309,6 +311,8 @@ internal fun PrismSetup(view: PrismViewModel, open: (NavKey) -> Unit, back: () -
         Group {
             Detail(Icons.Battery, "Background activity", if (unrestricted) "Battery use is unrestricted"
                 else "If Samsung stops Prism, choose Battery then Unrestricted in App info.", tint = accent) { openAppPage(context) }
+            Rule()
+            Detail(Icons.Camera, "Glasses camera", "Optional · One photo for a visual question", tint = accent) { open(VisionKey) }
             Rule()
             Detail(Icons.Shield, "Optional permissions", "Contacts, replies and device features", tint = accent,
                 trailing = { Icon(if (optional) Icons.ChevronDown else Icons.Chevron, null, Modifier.size(19.dp), tint = Dim) }) {

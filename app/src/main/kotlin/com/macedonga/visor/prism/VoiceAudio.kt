@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
-import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -20,7 +19,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -40,120 +38,90 @@ internal fun headsetIdentity(address: String?): String? = address?.uppercase()?.
         it != "02:00:00:00:00:00" && it != "00:00:00:00:00:00"
 }
 
-private fun AudioDeviceInfo.headset() = type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+internal fun AudioDeviceInfo.mediaHeadset() = type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
     type == AudioDeviceInfo.TYPE_BLE_HEADSET
 
 fun audioChoices(context: Context): List<AudioChoice> {
-    val devices = runCatching { context.getSystemService(AudioManager::class.java).availableCommunicationDevices }
-        .getOrDefault(emptyList())
-    return callChoices(devices) { context.classicEndpoint() } + AudioChoice(0, "Phone", false)
+    val devices = runCatching {
+        context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+    }.getOrDefault(emptyList())
+    return mediaChoices(devices) { context.classicEndpoint() } + AudioChoice(0, "Phone", false)
 }
 
-internal fun callChoices(devices: List<AudioDeviceInfo>, profile: () -> CallEndpoint?): List<AudioChoice> {
-    val ports = devices.filter { it.headset() }
+internal fun mediaChoices(devices: List<AudioDeviceInfo>, profile: () -> MediaEndpoint?): List<AudioChoice> {
+    val ports = devices.filter { it.mediaHeadset() }
     return ports.map { port ->
         val id = headsetIdentity(runCatching { port.address }.getOrNull())
-        val endpoint = if (id == null && ports.size == 1 && port.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        val endpoint = if (id == null && ports.size == 1 && port.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
             profile() else null
         val title = endpoint?.name?.takeIf(String::isNotBlank) ?: port.productName.toString().ifBlank { "Bluetooth headset" }
         AudioChoice(port.id, title, true, id ?: endpoint?.address, viaProfile = endpoint != null)
     }
 }
 
-private val speechAudio by lazy {
-    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+internal val speechAudio by lazy {
+    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
 }
 
 internal interface SessionAudio {
     val attributes: AudioAttributes
+    val playback: MediaPlayback? get() = null
     fun outputValid(): Boolean = true
     suspend fun acquire()
     suspend fun capture(samples: (ShortArray, Int) -> Unit)
     fun release()
 }
 
-/** Hold one route for the entire call. A vanished headset is a stop, never a switch to the speaker. */
-internal class VoiceAudio(private val context: Context, private val source: AudioChoice, lost: () -> Unit) : SessionAudio {
+/** The saved media port controls the lifetime of the phone mic. No communication route or focus at idle. */
+internal class VoiceAudio(private val context: Context, private val source: AudioChoice, private val lost: () -> Unit) : SessionAudio {
     private val manager = context.getSystemService(AudioManager::class.java)
-    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-        .setAudioAttributes(speechAudio).setOnAudioFocusChangeListener { if (it < 0) lost() }.build()
-    private var acquired = false
     @Volatile private var routed = false
     @Volatile private var silenced = false
     private val recordingState = object : AudioManager.AudioRecordingCallback() {
         override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
-            // This is registered on our own AudioRecord. An assistant or a call may take priority
-            // without changing the route. Recover through the usual idle and retry policy.
             if (!routed || configs.none { it.isClientSilenced }) return
             silenced = true
             lost()
         }
     }
-    private var oldMode: Int? = null
-    private var selected: AudioDeviceInfo? = null
     private val captureLock = Any()
     private var released = false
     private var recording: AudioRecord? = null
-    private val listener = AudioManager.OnCommunicationDeviceChangedListener { device ->
-        if (routed && device?.id != selected?.id) lost()
-    }
-    override val attributes get() = speechAudio
-    override fun outputValid() = routed && !silenced && manager.communicationDevice?.id == selected?.id
-
-    override suspend fun acquire() {
-        check(manager.mode == AudioManager.MODE_NORMAL) { "Finish the current call or voice session first." }
-        val available = manager.availableCommunicationDevices
-        check(!source.bluetooth || source.identity != null || available.count { it.headset() } == 1) {
-            "Disconnect other Bluetooth headsets so Prism can verify the glasses microphone."
-        }
-        if (source.viaProfile) {
-            check(available.count { it.headset() } == 1 && source.matchesProfile(context.classicEndpoint(), requireAudio = false)) {
-                "The active call headset changed."
+    private val listener = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            if (routed && source.bluetooth && removedDevices.any { it.id == source.id }) {
+                routed = false
+                lost()
             }
         }
-        val device = available.firstOrNull {
-            if (source.bluetooth) it.headset() && it.id == source.id &&
-                (source.identity == null || source.identity == headsetIdentity(it.address) ||
-                    (source.viaProfile && it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO && headsetIdentity(it.address) == null))
-            else it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-        } ?: error("The selected audio device is unavailable.")
-        selected = device
-        acquired = manager.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        check(acquired) { "Another app needs the microphone." }
-        oldMode = manager.mode
-        manager.mode = AudioManager.MODE_IN_COMMUNICATION
-        manager.addOnCommunicationDeviceChangedListener(context.mainExecutor, listener)
-        check(manager.setCommunicationDevice(device)) { "Couldn’t open the selected audio route." }
-        val connected = withTimeoutOrNull(5500) {
-            while (manager.communicationDevice?.id != device.id ||
-                (source.viaProfile && !source.matchesProfile(context.classicEndpoint(), requireAudio = true))) delay(75)
-            true
+    }
+    private val mode = AudioManager.OnModeChangedListener {
+        if (routed && it != AudioManager.MODE_NORMAL) {
+            routed = false
+            lost()
         }
-        check(connected == true) { "Audio didn’t connect. Check Bluetooth and try again." }
+    }
+
+    override val attributes get() = speechAudio
+    override val playback = MediaPlayback(context, source)
+    override fun outputValid() = routed && !silenced
+
+    override suspend fun acquire() {
+        check(manager.mode == AudioManager.MODE_NORMAL) { "Finish the current call first." }
+        check(!source.bluetooth || source in audioChoices(context)) { "Connect your glasses for media audio." }
+        manager.registerAudioDeviceCallback(listener, android.os.Handler(android.os.Looper.getMainLooper()))
+        manager.addOnModeChangedListener(context.mainExecutor, mode)
         routed = true
     }
 
-    private fun correct(input: AudioDeviceInfo?): Boolean {
-        if (input == null) return false
-        if (!source.bluetooth) return input.type == AudioDeviceInfo.TYPE_BUILTIN_MIC
-        val target = selected ?: return false
-        if (!input.headset()) return false
-        val targetAddress = source.identity ?: headsetIdentity(target.address)
-        val actualAddress = headsetIdentity(input.address)
-        if (targetAddress != null && actualAddress != null) return targetAddress == actualAddress
-        // A redacted HFP route is verified in acquire, rechecked during capture and invalidated
-        // immediately by the communication-device callback. Avoid two Binder calls per 20 ms frame.
-        if (source.viaProfile) return routed && input.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-        return manager.communicationDevice?.id == target.id &&
-            manager.availableCommunicationDevices.count { it.headset() } == 1
-    }
+    private fun correct(input: AudioDeviceInfo?) = input?.type == AudioDeviceInfo.TYPE_BUILTIN_MIC
 
     @SuppressLint("MissingPermission")
     override suspend fun capture(samples: (ShortArray, Int) -> Unit) = withContext(Dispatchers.IO) {
         val size = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         check(size > 0) { "This microphone can’t record at 16 kHz." }
-        val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000, AudioFormat.CHANNEL_IN_MONO,
+        val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT, maxOf(size * 2, 6400))
         var echo: AcousticEchoCanceler? = null
         try {
@@ -178,15 +146,12 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
                 val n = mic.read(block, 0, block.size)
                 check(n >= 0) { "The microphone stopped." }
                 check(!silenced) { "Another app needs the microphone." }
-                if (source.viaProfile && SystemClock.elapsedRealtime() >= checkProfileAt) {
-                    check(outputValid() && manager.availableCommunicationDevices.count { it.headset() } == 1 &&
-                        source.matchesProfile(context.classicEndpoint(), requireAudio = true)) {
-                        "Lost the selected call headset."
-                    }
-                    checkProfileAt = SystemClock.elapsedRealtime() + 300
+                if (source.bluetooth && SystemClock.elapsedRealtime() >= checkProfileAt) {
+                    check(outputValid() && source in audioChoices(context)) { "Glasses media disconnected." }
+                    checkProfileAt = SystemClock.elapsedRealtime() + 700
                 }
                 if (!correct(before) || !correct(mic.routedDevice) || n == 0) {
-                    check(!opened && SystemClock.elapsedRealtime() < end) { "Lost the selected microphone. Reconnect and try again." }
+                    check(!opened && SystemClock.elapsedRealtime() < end) { "The phone microphone isn’t available. End other recordings and try again." }
                     continue
                 }
                 currentCoroutineContext().ensureActive()
@@ -213,37 +178,49 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
 
     override fun release() {
         routed = false
-        // Stop even a blocked AudioRecord.read before clearing the headset route. The capture
+        // Stop even a blocked AudioRecord.read on disconnect. The capture
         // worker owns the final release. An acquisition still in progress cannot start afterwards.
         synchronized(captureLock) {
             released = true
             recording?.let { runCatching { it.stop() } }
             recording = null
         }
-        runCatching { manager.removeOnCommunicationDeviceChangedListener(listener) }
-        if (oldMode != null) {
-            runCatching { manager.clearCommunicationDevice() }
-            runCatching { manager.mode = oldMode!! }
-        }
-        if (acquired) runCatching { manager.abandonAudioFocusRequest(focus) }
+        runCatching { manager.unregisterAudioDeviceCallback(listener) }
+        runCatching { manager.removeOnModeChangedListener(mode) }
     }
 }
 
 /** A single blocking writer keeps the network thread free. Barge-in invalidates every queued packet. */
-internal class LiveSpeaker(scope: CoroutineScope, private val started: () -> Unit, private val fail: () -> Unit) {
+internal class LiveSpeaker(scope: CoroutineScope, private val playback: MediaPlayback?, private val started: () -> Unit, private val fail: () -> Unit) {
     private data class Packet(val epoch: Long, val samples: ShortArray, val rate: Int)
     private val queue = Channel<Packet>(96)
     private val generation = AtomicLong()
     private val until = AtomicLong()
     @Volatile private var track: AudioTrack? = null
+    private var lease: MediaPlayback.Lease? = null
     val playing: Boolean get() = SystemClock.elapsedRealtime() < until.get()
 
     private val writer = scope.launch(Dispatchers.IO) {
         try {
-            for (p in queue) {
+            while (isActive) {
+                // Live is explicitly started by the wearer. Even then, release media focus in
+                // the pauses, without cutting off speech which is still queued in AudioTrack.
+                val p = if (lease == null) queue.receiveCatching().getOrNull() ?: break
+                else withTimeoutOrNull((until.get() - SystemClock.elapsedRealtime()).coerceAtLeast(0) + 200L) {
+                    queue.receiveCatching().getOrNull()
+                }
+                if (p == null) {
+                    lease?.close()
+                    lease = null
+                    track?.release()
+                    track = null
+                    continue
+                }
                 if (generation.get() != p.epoch) continue
                 val old = track
                 val player = if (old == null || old.sampleRate != p.rate) {
+                    lease?.close()
+                    lease = null
                     old?.release()
                     val min = AudioTrack.getMinBufferSize(p.rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
                     AudioTrack.Builder().setAudioAttributes(speechAudio)
@@ -253,13 +230,32 @@ internal class LiveSpeaker(scope: CoroutineScope, private val started: () -> Uni
                         .also { track = it }
                 } else old
                 if (p.epoch != generation.get()) continue
-                if (player.playState != AudioTrack.PLAYSTATE_PLAYING) player.play()
+                if (player.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    if (playback == null) player.play()
+                    else {
+                        lease?.close()
+                        player.setVolume(1f)
+                        lease = playback.Lease(player)
+                        lease?.start()
+                    }
+                }
+                if (generation.get() != p.epoch) {
+                    player.pause()
+                    player.flush()
+                    continue
+                }
                 val now = SystemClock.elapsedRealtime()
                 if (!playing) started()
                 until.set(maxOf(now, until.get()) + p.samples.size * 1000L / p.rate)
                 var offset = 0
                 while (offset < p.samples.size && isActive && p.epoch == generation.get()) {
-                    val n = player.write(p.samples, offset, p.samples.size - offset)
+                    check(lease?.valid() != false)
+                    val n = player.write(p.samples, offset, minOf(p.samples.size - offset, p.rate / 10),
+                        AudioTrack.WRITE_NON_BLOCKING)
+                    if (n == 0) {
+                        kotlinx.coroutines.delay(8)
+                        continue
+                    }
                     if (n <= 0) {
                         if (p.epoch == generation.get()) error("Audio output failed")
                         break
@@ -270,6 +266,7 @@ internal class LiveSpeaker(scope: CoroutineScope, private val started: () -> Uni
         } catch (_: Exception) {
             if (isActive) fail()
         } finally {
+            lease?.close()
             track?.release()
             track = null
         }

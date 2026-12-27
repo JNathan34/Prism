@@ -55,7 +55,7 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
     val label = config.provider.label
     val available = config.readyForVoice && config.enabled && consent[config.service.id] == true
     val liveReady = config.hasLiveModel && config.liveService?.let { consent[it.id] } == true
-    var live by remember(config.liveProvider) { mutableStateOf(liveReady && config.liveSameProvider) }
+    var live by remember(config.liveProvider) { mutableStateOf(false) }
     var routes by remember { mutableStateOf(audioChoices(context)) }
     var choice by remember { mutableStateOf<Int?>(null) }
     var denied by remember { mutableStateOf(false) }
@@ -89,8 +89,12 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
     }
     if (state.active) {
         PrivateScreen()
-        CallScreen(if (state.testOnly) "Offline test" else title, state,
-            !state.testOnly && draft?.destination == Destination.APP, back, view.talk::toggleMute,
+        if (state.handsFree) {
+            AssistantStandby(view, state, draft?.destination == Destination.APP, back, open)
+            return
+        }
+        ConversationScreen(title, state,
+            draft?.destination == Destination.APP, back, view.talk::toggleMute,
             view.talk::cut, view.talk::stop) { open(MessagesKey) }
         return
     }
@@ -117,14 +121,14 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
                 Note("Grant microphone access to talk. For the Wayfarers, also allow Nearby devices.")
                 Action("Review permissions", primary = false) { open(PhoneAccessKey) }
             }
-            Detail(Icons.Ear, "Hands-free", "Say “Hey Meta” to start each question. English recognition runs on this phone.") {
+            Detail(Icons.Ear, "Hands-free", "Say “${LocalStyle.current.phrase}” to start each question. English recognition runs on this phone.") {
                 open(HandsFreeKey)
             }
             Section("Audio", "Refresh") { refresh() }
             Group {
                 if (routes.none { it.bluetooth }) {
                     Detail(Icons.Glasses, if (nearby) "Connect your glasses" else "Find Bluetooth audio",
-                        if (nearby) "Turn on Calls for your glasses in Bluetooth settings." else "Allow Nearby devices to use your Wayfarers.") {
+                        if (nearby) "Turn on Media audio for your glasses in Bluetooth settings." else "Allow Nearby devices to find your Wayfarers.") {
                         if (nearby) open(BluetoothKey)
                         else open(PhoneAccessKey)
                     }
@@ -133,7 +137,7 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
                 routes.forEachIndexed { index, device ->
                     if (index > 0) Rule()
                     Detail(if (device.bluetooth) Icons.Glasses else Icons.Phone, device.name,
-                        if (device.bluetooth) "Bluetooth microphone and speakers" else "Built-in microphone and loudspeaker",
+                        if (device.bluetooth) "Phone mic · Bluetooth replies" else "Phone mic and speaker",
                         trailing = { if (selected == device) Icon(Icons.Check, "Selected", tint = Mint) }) {
                         choice = device.id
                         notice = ""
@@ -159,8 +163,8 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
                     }
                 }
             }
-            Note(if (useLive) "Your microphone audio streams to ${config.liveProvider?.label} for this session. No camera is used."
-                else if (config.talkLocale().language == "en") "Talk listens without a wake phrase. Prism recognises English and speaks on this phone. Your questions go to $label as text."
+            Note(if (useLive) "Your phone microphone streams to ${config.liveProvider?.label} for this session. No camera is used."
+                else if (config.talkLocale().language == "en") "Talk listens without a wake phrase. English speech runs locally. Questions go to $label as text. Linked glasses can share a photo when you ask about your view."
                 else "This language uses Android speech services, which may use the network. Recognised questions go to $label.")
             if (!useLive) Note("Try “Which assistant am I using?” or “Switch to Gemini”. Say “Confirm switch” to start a fresh chat.")
             if (draft?.destination == Destination.APP) Action("Review WhatsApp draft", primary = false) { open(MessagesKey) }
@@ -170,7 +174,7 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
             val instant = selected?.takeIf { it.bluetooth && it.identity != null && available }
             if (instant != null) {
                 Detail(Icons.Bolt, "Set up one-tap Talk",
-                    "Start the microphone on ${instant.name} from the Talk tile after unlocking. Tap again to end. Uses standard Talk.") {
+                    "Use the phone mic and hear replies on ${instant.name} from the Talk tile after unlocking. Tap again to end. Uses standard Talk.") {
                     addTalkTile(context, instant)
                 }
                 Rule()
@@ -185,21 +189,14 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
 }
 
 @Composable
-internal fun CallScreen(
+internal fun ConversationScreen(
     title: String, state: VoiceState, hasDraft: Boolean, back: () -> Unit,
     mute: () -> Unit, cut: () -> Unit, end: () -> Unit, messages: () -> Unit,
 ) {
     val phase = when {
-        state.automatic && state.muted -> "Auto-listening paused"
-        state.standby == Standby.SETUP -> "Finish connecting your assistant"
-        state.standby == Standby.SYSTEM_MUTED -> "Phone microphone muted"
-        state.standby == Standby.BUSY -> "Waiting for call to end"
-        state.standby == Standby.BLOCKED -> "Check Bluetooth audio"
-        state.standby == Standby.RETRYING || state.standby == Standby.SETTLING -> "Checking connection"
-        state.waiting -> "Waiting for glasses"
         state.muted -> "Microphone muted"
-        state.phase == VoicePhase.OPENING -> "Connecting…"
-        state.phase == VoicePhase.ARMED -> "Say “Hey Meta”"
+        state.phase == VoicePhase.OPENING -> "Preparing assistant"
+        state.phase == VoicePhase.LOOKING -> "Looking through your glasses…"
         state.phase == VoicePhase.THINKING -> "Thinking…"
         state.phase == VoicePhase.SPEAKING -> "Speaking"
         else -> "Listening"
@@ -207,22 +204,14 @@ internal fun CallScreen(
     Box(Modifier.fillMaxSize().background(Ink).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 560.dp).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Header(title, back)
-            Note(state.device + (if (state.automatic) "  ·  Listen on connect" else
-                state.wake?.let { "  ·  " + it.label } ?: ""), color = Ice)
+            Note(state.device + "  ·  Phone mic", color = Ice)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val orb = (maxHeight * .46f).coerceIn(122.dp, 248.dp)
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(15.dp)) {
-                if (state.waiting) {
-                    Box(Modifier.size(orb * .78f).background(Brush.radialGradient(listOf(
-                        Lilac.copy(.20f), Ice.copy(.07f), Color.Transparent))), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Glasses, null, Modifier.size(orb * .38f), tint = if (state.muted) Soft else Ice)
-                    }
-                } else SoundOrb(state, Modifier.size(orb))
+                SoundOrb(state, Modifier.size(orb))
                 Text(phase, style = Visor.type.title, color = White, fontSize = 26.sp,
                     textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                state.standby?.let { Text(it.explanation, style = Visor.type.body, color = Dim, textAlign = TextAlign.Center) }
-                if (state.testOnly && state.heard.isEmpty()) Note("Try “Hey Meta, can you hear me?”")
                 if (state.heard.isNotBlank()) Text(state.heard, style = Visor.type.body, color = Dim, textAlign = TextAlign.Center)
                 if (state.answer.isNotBlank()) Text(state.answer, style = Visor.type.body, color = White, textAlign = TextAlign.Center)
                 if (state.firstSoundMs != null) Note("${state.firstSoundMs} ms to speech after transcription")
@@ -231,19 +220,13 @@ internal fun CallScreen(
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 21.dp, vertical = 15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val control = if (state.automatic) (if (state.muted) "Resume" else "Pause")
-                        else if (state.muted) "Unmute" else "Mute"
-                    Action(control, Modifier.weight(1f), if (state.automatic && !state.muted) Icons.Pause else Icons.Mic,
+                    Action(if (state.muted) "Unmute" else "Mute", Modifier.weight(1f), Icons.Mic,
                         primary = false, onClick = mute)
-                    if (state.standby == Standby.BLOCKED || state.standby == Standby.RETRYING) {
-                        Action("Retry", Modifier.weight(1f), Icons.Refresh, primary = false, onClick = cut)
-                    } else if (!state.waiting) {
-                        Action(if (state.live) "Cut audio" else "Interrupt", Modifier.weight(1f), Icons.Pause, primary = false,
-                            enabled = state.phase == VoicePhase.THINKING || state.phase == VoicePhase.SPEAKING, onClick = cut)
-                    }
+                    Action(if (state.live) "Cut audio" else "Interrupt", Modifier.weight(1f), Icons.Pause, primary = false,
+                        enabled = state.phase in setOf(VoicePhase.LOOKING, VoicePhase.THINKING, VoicePhase.SPEAKING), onClick = cut)
                 }
-                Action(if (state.automatic) "Turn off auto-listening" else "End session",
-                    icon = Icons.Close, danger = true, onClick = end)
+                Action("End session",
+                    icon = Icons.Close, primary = false, onClick = end)
             }
         }
     }

@@ -126,24 +126,24 @@ internal fun BluetoothPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
         if (current != null) {
             Group {
                 Detail(Icons.Glasses, current.name,
-                    if (ready != null) "Connected for calls" else "Saved · Waiting for call audio",
+                    if (ready != null) "Connected for media" else "Saved · Waiting for media audio",
                     tint = if (ready != null) Mint else Ice)
             }
             if (ready != null) {
                 Action("Continue setup", icon = Icons.Voice) { open(PhoneAccessKey) }
             } else if (on) {
-                Note("Turn on Calls for the glasses in Bluetooth settings. If Samsung lists a different audio connection, select it below.")
+                Note("Turn on Media audio for the glasses in Bluetooth settings. If Samsung lists a different audio connection, select it below.")
                 Action("Bluetooth settings", icon = Icons.Settings) { context.openBluetooth() }
             }
         }
         val connected = audio.filter { it != ready }
         if (connected.isNotEmpty()) {
-            Section("Connected for calls")
+            Section("Connected for media")
             Group {
                 connected.forEachIndexed { i, device ->
                     if (i > 0) Rule()
                     val suffix = device.identity?.takeLast(5)?.let { "  ·  " + it } ?: ""
-                    Detail(Icons.Ear, device.name, "Use this microphone and speakers" + suffix) {
+                    Detail(Icons.Ear, device.name, "Use for spoken replies" + suffix) {
                         if (device in audioChoices(context)) {
                             scanning = false
                             status = ""
@@ -189,7 +189,7 @@ internal fun BluetoothPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
                         }
                     }
                 }
-                if (current == null) Detail(Icons.Settings, "Bluetooth settings", "Check Calls if your glasses don’t appear.") {
+                if (current == null) Detail(Icons.Settings, "Bluetooth settings", "Check Media audio if your glasses don’t appear.") {
                     context.openBluetooth()
                 }
             }
@@ -198,6 +198,6 @@ internal fun BluetoothPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
             status = ""
             view.headset.forget()
         }
-        Note("Prism pairs for Bluetooth calls. New glasses may need initial activation by Meta before they appear here.")
+        Note("Prism uses Bluetooth media for replies. New glasses may need initial activation by Meta before they appear here.")
     }
 }

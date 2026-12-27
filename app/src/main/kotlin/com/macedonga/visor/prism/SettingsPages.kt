@@ -38,7 +38,7 @@ internal fun OptionsPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
             Rule()
             Detail(Icons.Glasses, "Glasses", if (direct) "Direct control" else LocalStyle.current.deviceName) { open(DevicesKey) }
             Rule()
-            Detail(Icons.Ear, "Hands-free", if (active.automatic) "Listen on connect · On" else "Set up “Hey Meta”") {
+            Detail(Icons.Ear, "Hands-free", if (active.automatic) "Listen on connect · On" else "Set up “${LocalStyle.current.phrase}”") {
                 open(if (active.active) VoiceKey else HandsFreeKey)
             }
         }
@@ -50,6 +50,8 @@ internal fun OptionsPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
                 view.mode.selectProvider(config.provider)
                 open(AccountKey)
             }
+            Rule()
+            Detail(Icons.Ear, "Wake phrase", LocalStyle.current.phrase) { open(WakeKey) }
             Rule()
             Detail(Icons.Speaker, "Voice and speed", voice.voice.title + " · " + voice.pace + "%") { open(SoundKey) }
             Rule()
@@ -85,7 +87,7 @@ internal fun LibraryPage(open: (NavKey) -> Unit, back: () -> Unit) {
             Rule()
             Detail(Icons.Glasses, "Manage glasses", "Check direct control and imports.") { open(DevicesKey) }
         }
-        Note("You can still use the glasses’ capture button. Bluetooth call audio alone cannot transfer pictures or video.")
+        Note("You can still use the glasses’ capture button. For visual questions, link a camera in Glasses. Media imports need direct control.")
     }
 }
 
@@ -109,7 +111,7 @@ internal fun CreditsPage(open: (NavKey) -> Unit, back: () -> Unit) {
             Detail(Icons.Archive, "Licences and notices", "GNU AGPL v3 · Prism source accompanies the installer.") { open(NoticesKey) }
         }
         Section("Your data")
-        Note("Hands-free and English Talk recognise speech on this phone and send questions as text. Recent turns stay in memory for the session. Live shares audio. Other Talk languages use Android speech services. Direct control has separate history settings.")
+        Note("Hands-free and English Talk recognise speech on this phone and send questions as text. If linked, the glasses camera shares a single photo with ChatGPT when you ask about your view. Recent turns stay in memory for the session. Live shares audio. Other Talk languages use Android speech services. Direct control has separate history settings.")
         Note("Talk sessions stop after 90 seconds of inactivity or 15 minutes total. Listen on connect keeps monitoring with the mic off between connections. An optional linked device keeps its session on this phone until unlinked.")
         Note("Prism is provided without warranty. Bluetooth pairing does not include Meta firmware updates or factory activation.")
     }
@@ -121,7 +123,7 @@ internal fun NoticesPage(back: () -> Unit, voiceOnly: Boolean = false) {
     val notices by produceState<List<String>>(emptyList()) {
         value = withContext(Dispatchers.IO) {
             val files = if (voiceOnly) listOf("supertonic.txt")
-                else listOf("agpl-3.0.txt", "brands.txt", "inter-ofl.txt", "linked-device.txt", "voice.txt", "supertonic.txt")
+                else listOf("agpl-3.0.txt", "brands.txt", "inter-ofl.txt", "linked-device.txt", "voice.txt", "supertonic.txt", "meta-wearables.txt")
             files.flatMap { file ->
                 context.assets.open("licenses/$file").bufferedReader().use { it.readText() }
                     .split(Regex("\\r?\\n\\s*\\r?\\n")).filter(String::isNotBlank)

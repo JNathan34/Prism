@@ -11,7 +11,7 @@ import com.macedonga.visor.settings.Need
 import com.macedonga.visor.ui.allows
 import java.util.UUID
 
-/** An explicit grant is for one saved call headset. Changing it revokes existing actions. */
+/** An explicit grant is for one saved media headset. Changing it revokes existing actions. */
 internal data class AutoGrant(val headset: SavedHeadset, val token: String, val paused: Boolean)
 
 internal class AutoListen(private val context: Context) {
@@ -22,6 +22,9 @@ internal class AutoListen(private val context: Context) {
 
     fun read(): AutoGrant? {
         val target = saved() ?: return null
+        // A 0.4 grant covered only the glasses microphone. Require a fresh tap before
+        // opening the phone mic, including after an upgrade, process restart or reboot.
+        if (!prefs.getBoolean("phone_mic_approved", false)) return null
         val token = prefs.getString("auto_token", null)?.takeIf { it.isNotBlank() } ?: return null
         if (prefs.getString("auto_address", null) != target.address) return null
         return AutoGrant(target, token, prefs.getBoolean("auto_paused", false))
@@ -36,6 +39,7 @@ internal class AutoListen(private val context: Context) {
         val grant = AutoGrant(target, UUID.randomUUID().toString(), false)
         prefs.edit {
             putString("auto_token", grant.token)
+            putBoolean("phone_mic_approved", true)
             putString("auto_address", target.address)
             remove("auto_paused")
         }
@@ -53,6 +57,7 @@ internal class AutoListen(private val context: Context) {
         prefs.edit {
             remove("auto_address")
             remove("auto_token")
+            remove("phone_mic_approved")
             remove("auto_paused")
         }
         reminders(false)
@@ -86,13 +91,13 @@ internal class AutoListen(private val context: Context) {
 }
 
 enum class Standby(val explanation: String) {
-    AWAY("Mic off. Listening starts when the glasses connect for calls."),
+    AWAY("Mic off. Listening starts when the glasses connect for media audio."),
     PAUSED("Mic off. Resume to listen when your glasses connect."),
     SYSTEM_MUTED("Mic off. Android has muted the microphone."),
     BUSY("Mic off. Waiting for the current call to end."),
-    SETTLING("Mic off. Checking the glasses’ call connection."),
-    RETRYING("Mic off. Waiting for Bluetooth audio to be ready."),
-    BLOCKED("Mic off. Retrying automatically. Check Calls in Bluetooth settings."),
+    SETTLING("Mic off. Checking the glasses’ media connection."),
+    RETRYING("Mic off. Reconnecting voice…"),
+    BLOCKED("Mic off. Retrying automatically. Check Media audio and microphone access."),
     SETUP("Mic off. Finish connecting an assistant in Prism."),
 }
 
@@ -104,7 +109,7 @@ internal sealed interface ConnectionStep {
 
 /**
  * Pure, monotonic-time connection policy. A notification or Bluetooth broadcast is only a hint.
- * The current call route must still uniquely match the saved device on every reconciliation.
+ * The current media route must still uniquely match the saved device on every reconciliation.
  */
 internal class ConnectionPolicy(private val target: SavedHeadset) {
     private var candidate: AudioChoice? = null

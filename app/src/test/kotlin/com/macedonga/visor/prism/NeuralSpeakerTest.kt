@@ -22,6 +22,64 @@ class NeuralSpeakerTest {
     private val app get() = ApplicationProvider.getApplicationContext<Application>()
     private fun clip() = VoiceClip(ShortArray(100), 44_100)
 
+    @Test fun cachedNextSentenceQueuesWithoutAnotherMediaStartOrSilence() = runBlocking {
+        val order = mutableListOf<String>()
+        fun segment(id: Int) = SpeechSegment(VoiceClip(ShortArray(100) { id.toShort() }, 44_100),
+            { order.add("start$id") }, { order.add("finish$id") })
+        val remaining = ArrayDeque(listOf(segment(2), segment(3)))
+        val lead = 40
+        var written = lead
+        var position = 0
+        var secondQueuedEarly = false
+        val pcm = mutableListOf<Short>()
+        withTimeout(2_000) {
+            streamSpeech(segment(1), lead, { true }, { remaining.removeFirstOrNull() }, {
+                // Simulate a slow device with partial writes. A queued second clip must
+                // not cause a premature completion or a second media route selection.
+                position = minOf(written, position + 18)
+                position
+            }) { samples, offset, count ->
+                val n = minOf(33, count)
+                if (samples.first() == 2.toShort() && offset == 0) secondQueuedEarly = position < lead + 100
+                for (i in offset until offset + n) pcm.add(samples[i])
+                written += n
+                n
+            }
+        }
+        assertTrue(secondQueuedEarly)
+        assertEquals(lead + 300, position)
+        assertEquals(List(300) { (1 + it / 100).toShort() }, pcm)
+        assertEquals(listOf("start1", "finish1", "start2", "finish2", "start3", "finish3"), order)
+    }
+
+    @Test fun interruptBeforePlaybackDrainsCancelsPendingCallbacks() = runBlocking {
+        val events = mutableListOf<String>()
+        var active = true
+        fun segment(id: Int) = SpeechSegment(clip(), { events.add("start$id") }, { events.add("end$id") })
+        var queued = 0
+        streamSpeech(segment(1), 0, { active }, { segment(2) }, { 0 }) { _, _, count ->
+            if (++queued == 2) active = false
+            count
+        }
+        assertEquals(2, queued)
+        assertEquals(listOf("start1"), events)
+    }
+
+    @Test fun silenceAtTheEndDoesNotHoldFocusWaitingForNewWords() = runBlocking {
+        var calls = 0
+        var played = 0
+        var complete = false
+        val part = SpeechSegment(clip(), {}, { complete = true })
+        withTimeout(1_000) {
+            streamSpeech(part, 0, { true }, { calls++; null }, { played }) { _, _, count ->
+                played += count
+                count
+            }
+        }
+        assertTrue(complete)
+        assertEquals(1, calls)
+    }
+
     @Test fun synthRunsAheadWhilePlaybackIsSerialAndKeepsVoiceAndOrder() = runBlocking {
         val events = CopyOnWriteArrayList<String>()
         val playing = AtomicBoolean()
@@ -38,7 +96,7 @@ class NeuralSpeakerTest {
         }
         val speaker = NeuralSpeaker(this, app, AudioAttributes.Builder().build(), { true },
             { events.add("start-" + it) }, { events.add("done-" + it); if (it == "2") done.complete(Unit) },
-            { done.completeExceptionally(IllegalStateException("speech failed")) }, output) { run ->
+            { done.completeExceptionally(IllegalStateException("speech failed")) }, output = output) { run ->
             run { text, style ->
                 if (text == "second") {
                     assertEquals(PrismVoice.JASPER, style.voice)
@@ -71,7 +129,7 @@ class NeuralSpeakerTest {
         }
         val speaker = NeuralSpeaker(this, app, AudioAttributes.Builder().build(), { true },
             { events.add("start-" + it) }, { events.add("done-" + it); if (it == "new") finished.complete(Unit) },
-            { finished.completeExceptionally(IllegalStateException("speech failed")) }, output) { run ->
+            { finished.completeExceptionally(IllegalStateException("speech failed")) }, output = output) { run ->
             run { _, _ -> clip() }
         }
         try {
@@ -98,7 +156,7 @@ class NeuralSpeakerTest {
             override fun silence() { muted.incrementAndGet() }
         }
         val speaker = NeuralSpeaker(this, app, AudioAttributes.Builder().build(), { true },
-            { fail("late start") }, { fail("late finish") }, { fail("late error") }, output) { run ->
+            { fail("late start") }, { fail("late finish") }, { fail("late error") }, output = output) { run ->
             run { _, _ ->
                 rendering.complete(Unit)
                 blocked.await()

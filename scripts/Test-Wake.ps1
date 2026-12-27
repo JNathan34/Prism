@@ -32,34 +32,81 @@ try {
         'He met a woman yesterday.', 'Hey, may I ask you something?', 'Hey Mateo, can you hear me?',
         'The metaverse is interesting.', 'Hello there.', 'Hey mate, are you free?'
     )
-    $index = 0
-    for ($i = 0; $i -lt $voices.Count; $i++) {
-        $token = $voices.Item($i)
-        if ($token.GetDescription() -notmatch 'English') { continue }
-        Write-Output $token.GetDescription()
-        $speaker.Voice = $token
-        foreach ($rate in @(-1,0,2)) {
-            $speaker.Rate = $rate
-            for ($j = 0; $j -lt $lines.Count; $j++) {
-                $file = Join-Path $folder ("{0}_{1}_{2}.wav" -f $index,$rate,$j)
-                $recording = New-Object -ComObject SAPI.SpFileStream
-                $audio = New-Object -ComObject SAPI.SpAudioFormat
-                $audio.Type = 18 # signed 16-bit mono at 16 kHz
-                $recording.Format = $audio
-                $recording.Open($file,3,$false)
-                try {
-                    $speaker.AudioOutputStream = $recording
-                    [void]$speaker.Speak($lines[$j],0)
-                } finally { $recording.Close() }
+    function Write-PrismFixtureSet([string]$Directory, [string[]]$Phrases) {
+        New-Item -ItemType Directory -Path $Directory -Force | Out-Null
+
+        $index = 0
+        for ($i = 0; $i -lt $voices.Count; $i++) {
+            $token = $voices.Item($i)
+            if ($token.GetDescription() -notmatch 'English') { continue }
+            Write-Output $token.GetDescription()
+            $speaker.Voice = $token
+            foreach ($rate in @(-1,0,2)) {
+                $speaker.Rate = $rate
+                for ($j = 0; $j -lt $Phrases.Count; $j++) {
+                    $file = Join-Path $Directory ("{0}_{1}_{2}.wav" -f $index,$rate,$j)
+                    $recording = New-Object -ComObject SAPI.SpFileStream
+                    $audio = New-Object -ComObject SAPI.SpAudioFormat
+                    $audio.Type = 18 # signed 16-bit mono at 16 kHz
+                    $recording.Format = $audio
+                    $recording.Open($file,3,$false)
+                    try {
+                        $speaker.AudioOutputStream = $recording
+                        [void]$speaker.Speak($Phrases[$j],0)
+                    } finally { $recording.Close() }
+                }
             }
+            $index++
         }
-        $index++
+        if ($index -eq 0) { throw 'Install one English Windows desktop speech voice for this optional test.' }
     }
-    if ($index -eq 0) { throw 'Install one English Windows desktop speech voice for this optional test.' }
+    Write-PrismFixtureSet $folder $lines
+    Write-PrismFixtureSet (Join-Path $Cache 'jarvis-v5') @(
+        'Hey Jarvis',
+        'Hey Jarvis, what time is it?',
+        'Hey Jarvis what am I looking at?',
+        'Hey Jarvis, what am I looking at?',
+        'Hey Jarvis, what can you see?',
+        'Hey Jarvis describe what''s in front of me',
+        'Hey Jarvis, can you hear me?',
+        'Hey Jarvis, which assistant am I using?',
+        'Hey Jarvis read this sign',
+        'Hey Jarvis what is the capital of France?',
+        'Hey Jarvis switch to Chat G P T',
+        'Hey Jarvis, stop listening',
+        'Hey Jarvis, identify this',
+        'Hey Jarvis, what is this?',
+        'Hey Meta, what am I looking at?',
+        'Hey Meta what am I looking at?',
+        'Hey Prism what am I looking at?',
+        'Hey Prism, what time is it?',
+        'Hey Cody, what am I looking at?',
+        'Hey Cody, what time is it?',
+        'Hey Joseph, how are you?',
+        'Hey Charlie, describe the picture',
+        'Jarvis, what time is it?',
+        'Hey Jack, can you hear me?',
+        'Hey Travis, what time is it?',
+        'Hey James what am I looking at?',
+        'I saw Jarvis on TV.',
+        'Hey, are these new?',
+        'Jarvis Avenue is next',
+        'A jar of this please',
+        'Hey Jareth are you listening?',
+        'I said Hey Jarvis what am I looking at?',
+        'What''s that on the table?',
+        'Hey Chris, can you hear me?',
+        'Hey Marvin, can you hear me?',
+        'Hey Jar of this, what is this?',
+        'They are just starting to look at the picture now.',
+        'What am I looking at?',
+        'The meeting starts at eleven',
+        'Hey mate, what time is it?'
+    )
     $env:PRISM_VOICE_FIXTURES = $folder
     & .\gradlew.bat :app:testDebugUnitTest --tests '*OfflineWakeTest*' --tests '*PrismSpeechTest*' --console=plain --max-workers=3
     if ($LASTEXITCODE) { throw 'The Kotlin speech suite failed.' }
-    Select-String -Path 'app/build/test-results/testDebugUnitTest/*OfflineWakeTest*.xml' -Pattern 'Kotlin synthetic test|Voice check hits' |
+    Select-String -Path 'app/build/test-results/testDebugUnitTest/*OfflineWakeTest*.xml' -Pattern 'Kotlin synthetic test|Voice check hits|Jarvis hits|Prism hits|Cody hits|Jarvis standby|Jarvis synthesis hits' |
         ForEach-Object { Write-Output $_.Line }
     Select-String -Path 'app/build/test-results/testDebugUnitTest/*PrismSpeechTest*.xml' -Pattern 'Prism voice ' |
         ForEach-Object { Write-Output $_.Line }

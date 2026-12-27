@@ -95,9 +95,7 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
     if (voice.active && voice.handsFree) {
         PrivateScreen()
         val draft by view.outbox.draft.collectAsStateWithLifecycle()
-        CallScreen(if (voice.testOnly) "Offline test" else config.provider.label, voice,
-            !voice.testOnly && draft?.destination == Destination.APP, back, view.talk::toggleMute,
-            view.talk::cut, view.talk::stop) { open(MessagesKey) }
+        AssistantStandby(view, voice, draft?.destination == Destination.APP, back, open)
         return
     }
     Page("Hands-free", back) {
@@ -106,15 +104,15 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
             Note("End this session to change your device or listening time.")
             return@Page
         }
-        Text("“Hey Meta”", style = Visor.type.title, color = White, fontSize = 32.sp,
+        Text("“${LocalStyle.current.phrase}”", style = Visor.type.title, color = White, fontSize = 32.sp,
             letterSpacing = (-1).sp, fontWeight = FontWeight.SemiBold)
-        Note("Say the phrase and your question together, or wait for the ready tone.")
+        Note("Speak near your phone. Ask in one breath, or pause for the tone. Replies play through the glasses.")
         Group {
             Detail(Icons.Glasses, selected?.name ?: headset?.name ?: "Choose glasses",
                 when {
                     selected != null && useOnce -> "Connected · Only for this session"
-                    selected != null -> "Bluetooth call audio connected"
-                    autoTarget != null -> "Saved · Waiting for call audio"
+                    selected != null -> "Connected for media"
+                    autoTarget != null -> "Saved · Waiting for media audio"
                     else -> "Pair or use a connected headset"
                 }, tint = if (selected != null) Mint else Ice) { open(BluetoothKey) }
             Rule()
@@ -123,6 +121,8 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
                 if (authorised) open(ProvidersKey)
                 else { view.mode.selectProvider(provider); open(AccountKey) }
             }
+            Rule()
+            Detail(Icons.Ear, "Wake phrase", LocalStyle.current.phrase) { open(WakeKey) }
             Rule()
             Detail(Icons.Speaker, "Voice and speed", "Preview and choose your voice") { open(SoundKey) }
         }
@@ -138,7 +138,7 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
             useOnce -> Note("Listen on connect needs a saved Bluetooth address. This device can only start manually.")
             else -> {
                 Text("Listen on connect", style = Visor.type.heading, color = White)
-                Note("Set up once. The mic turns on with the saved pair and off when it disconnects. The notification lets you pause at any time.")
+                Note("Set up once. The phone mic turns on with the saved pair and off when it disconnects. The notification lets you pause at any time.")
                 Action(if (pendingAuto) "Review auto-listening" else "Set up auto-listening", icon = Icons.Bolt) { open(PhoneAccessKey) }
                 if (pendingAuto) Detail(Icons.Close, "Turn off auto-listening") { automatic.clear(); refresh() }
             }
@@ -158,7 +158,7 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
         }
         if (selected != null) {
             Group {
-                Detail(Icons.Pulse, "Test “Hey Meta” offline",
+                Detail(Icons.Pulse, "Test “${LocalStyle.current.phrase}” offline",
                     "Check the mic and hear a reply for one minute. No sign-in or messages.") {
                     refresh()
                     if (!microphone || !notifications) askForVoice()
@@ -172,7 +172,7 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
         if (manual || useOnce) {
             Durations(duration) { duration = it }
             Note("English speech recognition runs locally. Questions are sent as text to " +
-                provider.label + ". Listening uses battery and may pause music.")
+                provider.label + ". An approved camera can share one photo with ChatGPT for a visual question. Disconnecting stops the mic.")
             when {
                 selected == null -> Action("Choose glasses", icon = Icons.Glasses) { open(BluetoothKey) }
                 !authorised -> Action("Set up " + provider.label, icon = Icons.Plug) {
@@ -192,7 +192,7 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
             }
         }
         Detail(Icons.Info, "Voice model terms", "Using these voices means accepting the model’s use restrictions.") { open(VoiceTermsKey) }
-        Note("If two assistants answer, turn off the built-in “Hey Meta” on the glasses.")
+        Note("Pick “Hey Jarvis” to leave the original “Hey Meta” available to the glasses.")
     }
 }
 

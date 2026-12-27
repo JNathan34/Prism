@@ -23,7 +23,7 @@ internal enum class ConnectionSignal { REFRESH, PROFILE_CONNECTED, PROFILE_LOST 
 
 /**
  * Owned by the microphone foreground service that the user started. No Bluetooth scans, alarms,
- * polling wake locks or background activity launches. Only a verified call route can open audio.
+ * polling wake locks or background activity launches. Only a verified media route can open audio.
  */
 internal class ConnectionWatcher(
     private val context: Context,
@@ -62,9 +62,9 @@ internal class ConnectionWatcher(
     }
 
     fun start() {
-        // Audio callbacks arrive when Samsung exposes or withdraws the call device, often later
+        // Audio callbacks arrive when Samsung exposes or withdraws the media device, often later
         // than the classic Bluetooth connection event. Periodic reconciliation also covers missed events.
-        profileUpdates = (context.applicationContext as? com.macedonga.visor.VisorApp)?.classicCalls?.observe(::changed)
+        profileUpdates = (context.applicationContext as? com.macedonga.visor.VisorApp)?.classicMedia?.observe(::changed)
         audio.registerAudioDeviceCallback(callback, handler)
         audio.addOnModeChangedListener(context.mainExecutor, mode)
         ContextCompat.registerReceiver(context, privacy, IntentFilter(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED),
@@ -81,8 +81,8 @@ internal class ConnectionWatcher(
 
     fun disconnected() {
         if (closed) return
-        // Samsung can leave the old port in availableCommunicationDevices briefly after a
-        // disconnect. Keep it blocked until it disappears, is replaced, or reconnects for calls.
+        // Samsung can leave the old port in the output list briefly after a
+        // disconnect. Keep it blocked until it disappears, is replaced, or reconnects for media.
         withdrawnPort = running()?.id ?: grant.headset.audio(audioChoices(context))?.id ?: withdrawnPort
         policy.evaluate(now(), emptyList(), running(), paused = false, busy = false)
         waitFor(if (auto.read()?.paused == true) Standby.PAUSED else Standby.AWAY)
@@ -142,8 +142,7 @@ internal class ConnectionWatcher(
         val devices = if (withdrawnPort == null) available else available.filterNot { it.id == withdrawnPort }
         val session = running()
         val audioMode = audio.mode
-        val busy = audioMode != AudioManager.MODE_NORMAL &&
-            !(session != null && audioMode == AudioManager.MODE_IN_COMMUNICATION)
+        val busy = audioMode != AudioManager.MODE_NORMAL
         val step = policy.evaluate(now(), devices, session, current.paused, busy, audio.isMicrophoneMute)
         var next = if (session != null) 2_000L else 8_000L
         when (step) {

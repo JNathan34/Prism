@@ -92,6 +92,7 @@ try {
         foreach ($required in @('lib/arm64-v8a/libprismwa.so', 'assets/licenses/agpl-3.0.txt',
                 'assets/licenses/inter-ofl.txt', 'assets/licenses/linked-device.txt', 'assets/licenses/voice.txt',
                 'lib/arm64-v8a/libsherpa-onnx-jni.so', 'assets/voice/keywords.txt', 'assets/voice/silero_vad.onnx',
+                'assets/voice/name-pieces.tsv', 'assets/licenses/meta-wearables.txt', 'lib/arm64-v8a/libdatax_jni_local.so',
                 'assets/voice/wake/encoder.onnx', 'assets/voice/wake/decoder.onnx', 'assets/voice/wake/joiner.onnx',
                 'assets/voice/wake/tokens.txt', 'assets/voice/english/encoder.onnx', 'assets/voice/english/decoder.onnx',
                 'assets/voice/english/joiner.onnx', 'assets/voice/english/tokens.txt',

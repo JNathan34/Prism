@@ -2,7 +2,6 @@
 package com.macedonga.visor.prism
 
 import android.media.AudioAttributes
-import android.media.AudioManager
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,32 +72,26 @@ internal fun SoundPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
             return
         }
         val id = generation
-        val address = target?.address
-        val audio = context.getSystemService(AudioManager::class.java)
-        val route = audio.communicationDevice
-        val attributes = AudioAttributes.Builder()
-            .setUsage(if (viaGlasses) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
+        val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-        fun failed() {
+        fun failed(reason: String = MEDIA_RETRY) {
             if (id == generation) {
                 stop()
-                problem = "Couldn’t play the sample. Check the audio connection."
+                problem = reason
             }
         }
         // Never fall back to the loudspeaker during an active glasses session.
-        val connected = viaGlasses
-        val routeAddress = headsetIdentity(route?.address)
-        val checked = connected && address != null && routeAddress == null &&
-            target?.audio(audioChoices(context))?.let { it.id == route?.id &&
-                it.matchesProfile(context.classicEndpoint(), requireAudio = true) } == true
+        val headset = if (viaGlasses) target?.audio(audioChoices(context)) else null
+        if (viaGlasses && headset == null) {
+            problem = "Select your glasses in Samsung’s Media output and try again."
+            return
+        }
         val player = NeuralSpeaker(scope, context, attributes,
-            outputValid = {
-                !connected || (address != null && audio.communicationDevice?.id == route?.id &&
-                    view.talk.state.value.phase == VoicePhase.ARMED && (address == routeAddress || checked))
-            },
+            outputValid = { !viaGlasses || view.talk.state.value.phase == VoicePhase.ARMED },
+            playback = headset?.let { MediaPlayback(context, it) },
             started = { scope.launch { if (id == generation) playing = true } },
             done = { scope.launch { if (id == generation) stop() } },
-            failed = { scope.launch { failed() } })
+            failed = { reason -> scope.launch { failed(reason) } })
         preview = voice
         speaker = player
         if (!player.speak("preview-$id", voice.preview, style.copy(voice = voice))) failed()

@@ -56,16 +56,21 @@ internal data class Personalisation(
     val chimes: Boolean = true,
     val favourites: List<Provider> = defaults,
     val buttons: List<HomeButton> = HomeButton.defaults,
+    val wakeName: String = "Jarvis",
 ) {
     fun update(context: Context) {
         context.getSharedPreferences(BOOK, Context.MODE_PRIVATE).edit {
             putString("finish", finish.name)
             putString("name", deviceName.trim().take(32).ifBlank { "Wayfarer Gen 2" })
             putBoolean("chimes", chimes)
+            putString("wake_name", WakeName.parse(wakeName)?.name ?: "Jarvis")
             putString("favourites", favourites.joinToString(",") { it.name })
             putString("buttons", buttons.joinToString(",") { it.name })
         }
     }
+
+    val wake get() = WakeName.parse(wakeName) ?: WakeName.JARVIS
+    val phrase get() = wake.phrase
 
     fun shortcuts(selected: Provider): List<Provider> {
         val pinned = (favourites + defaults).distinct().take(4)
@@ -85,6 +90,7 @@ internal data class Personalisation(
                 deviceName = prefs.getString("name", null)?.trim()?.take(32)?.takeIf { it.isNotEmpty() } ?: "Wayfarer Gen 2",
                 chimes = prefs.getBoolean("chimes", true),
                 favourites = (pinned + defaults).distinct().take(4),
+                wakeName = WakeName.parse(prefs.getString("wake_name", null))?.name ?: "Jarvis",
                 buttons = HomeButton.restore(prefs.getString("buttons", null)),
             )
         }
@@ -191,11 +197,13 @@ internal fun StylePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
         }
         Field("Glasses name", name, { name = it.take(32) })
         Group {
+            Detail(Icons.Ear, "Wake phrase", LocalStyle.current.phrase) { open(WakeKey) }
+            Rule()
             Detail(Icons.Speaker, "Voice and speed", "Preview six voices", tint = accent) { open(SoundKey) }
             Rule()
             Detail(Icons.Apps, "Bottom buttons", style.buttons.joinToString(" · ") { it.title }, tint = accent) { open(ButtonsKey) }
             Rule()
-            PrismToggle("Listening tones", "Play a tone when Prism is ready", style.chimes,
+            PrismToggle("Listening tones", "Play a tone when Prism waits for your question", style.chimes,
                 leading = { Icon(Icons.Bell, null, Modifier.size(25.dp), tint = accent) }) {
                 change(style.copy(chimes = it))
             }

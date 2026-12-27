@@ -21,6 +21,7 @@ internal interface WakeInput : AutoCloseable {
 internal class WakeListener(
     scope: CoroutineScope, assets: AssetManager,
     private val heard: (WakeEvent) -> Unit, private val failure: () -> Unit,
+    private val name: WakeName = WakeName.META,
 ) : WakeInput {
     private class Gate(val open: Boolean, val local: Boolean = false, val handsFree: Boolean = true)
     private data class Frame(val gate: Gate, val samples: ShortArray?)
@@ -29,7 +30,7 @@ internal class WakeListener(
     @Volatile private var gate = Gate(false)
     private val worker = scope.launch(Dispatchers.Default) {
         try {
-            WakeEngine(assets).use { engine ->
+            WakeEngine(assets, name = name).use { engine ->
                 ready.complete(true)
                 var applied: Gate? = null
                 for ((key, samples) in frames) {

@@ -10,7 +10,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** A user-selected Bluetooth device. A bond alone says nothing about whether calls are connected. */
+/** A user-selected Bluetooth device. A bond alone says nothing about whether media is connected. */
 data class SavedHeadset(val address: String, val name: String) {
     fun audio(devices: List<AudioChoice>): AudioChoice? =
         devices.singleOrNull { it.bluetooth && it.identity == address }
@@ -44,8 +44,10 @@ class HeadsetPreference @Inject constructor(@ApplicationContext private val app:
 
     private fun clearShortcut() {
         AutoListen(app).clear()
+        GlassesVision.clear(app)
         app.getSharedPreferences("quick_talk", Context.MODE_PRIVATE).edit {
             remove("headset")
+            remove("phone_mic_approved")
             remove("wake")
         }
     }

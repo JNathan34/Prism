@@ -11,8 +11,9 @@ android {
 
     defaultConfig {
         applicationId = "uk.plexpoint.prism"
-        versionCode = 4
-        versionName = "0.4.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        versionCode = 5
+        versionName = "0.5.0"
         // Prism has a different signing key and must never suggest an upstream APK.
         buildConfigField("boolean", "TAGGED", "false")
     }
@@ -64,6 +65,13 @@ android {
 }
 
 dependencies {
+    // Camera access is optional at runtime. Meta's own Developer Mode allows a personal build.
+    implementation("com.meta.wearable:mwdat-core:1.2.0")
+    implementation("com.meta.wearable:mwdat-camera:1.2.0")
+    testImplementation("com.meta.wearable:mwdat-mockdevice:1.2.0")
+    androidTestImplementation("com.meta.wearable:mwdat-mockdevice:1.2.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
     implementation(files(rootProject.file(".prism-deps/sherpa-onnx-2.0.4.aar")))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")

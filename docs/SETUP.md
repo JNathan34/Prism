@@ -1,46 +1,61 @@
-# Prism 0.4.0 on the Galaxy S24 Ultra
+# Prism 0.5.0 on the Galaxy S24 Ultra
 
-**Already signed in and paired?** Install over your current Prism, open **Settings → Setup & permissions** and check your saved glasses. If auto-listening was off, tap **Enable auto-listening**. Keep the voice notification. If it was already on, check the status on the home screen.
+**Updating from 0.4.0?** Install over your current Prism. Open **Settings → Setup & permissions** and tap **Enable auto-listening** once. The previous approval was for the glasses mic. This version listens on the **phone mic** and plays replies on **Bluetooth media** to avoid holding a call open. Keep the phone within earshot.
 
-With activated glasses, all you need for Bluetooth voice is Prism and your phone’s normal browser for ChatGPT sign-in. Keep your current phone assistant. There is no Visor installation, firmware change or shop.
+With activated glasses, Bluetooth voice uses Prism and your normal browser for ChatGPT sign-in. Your phone’s default assistant stays in place. Camera access is optional and needs a separate authorization. See [Glasses camera](#glasses-camera).
 
 ## Pair the glasses
 
-1. Open **Prism-0.4.0.apk** on the phone in My Files. Install it over the previous signed Prism to keep your settings. If Android asks for installer access, grant it only to the file manager you trust and remove that access afterwards. Respect device management and protection warnings.
-2. Tap **Set up Prism** or **Continue setup**. In **Setup & permissions**, tap **Allow voice permissions**. Allow Nearby devices, Microphone and Notifications. Android may show separate system prompts. Optional permissions can stay off.
-3. Tap **Find my glasses** or **Pair glasses**. Already paired with your phone? Put the glasses on and select them under **Connected for calls**. Keep your existing pairing.
-4. For a new connection, place the powered glasses in the open charging case. Hold the button on the back for about five seconds until the light flashes blue. Tap **Search nearby**, select your pair, accept Android’s pairing request and put them on.
-5. If you see **Waiting for call audio**, open **Bluetooth settings**. Tap the gear beside the glasses and enable **Calls** and **Audio**. In Prism, select the call device and continue setup.
+1. Open **Prism-0.5.0.apk** on the phone. Install over your signed Prism to keep your settings. Use a trusted file manager and respect Android’s protection and device management warnings.
+2. Tap **Set up Prism** or **Continue setup**. In **Setup & permissions**, tap **Allow voice permissions**. Allow Nearby devices, Microphone and Notifications. Android displays the permission prompts. Optional permissions can stay off.
+3. Tap **Find my glasses**. If the glasses are already paired, put them on and select them under **Connected for media**. Keep your existing pairing.
+4. For a new pairing, put the powered glasses in the open charging case. Hold the button on the back for about five seconds until the light flashes blue. Tap **Search nearby**, select the pair, accept Android’s request and put the glasses on.
+5. In **Settings → Connections → Bluetooth**, tap the gear beside the glasses and enable **Audio**. From Samsung’s quick panel, choose **Media output** and select the glasses alone. Use Media volume for replies. Keep the Calls setting as you prefer for real calls.
 
-Brand-new glasses may first need [Ray-Ban’s activation flow](https://www.ray-ban.com/usa/v/how-to-set-up-ray-ban-meta-glasses). Bluetooth voice works after activation without a Meta AI installation. Use the official app for its firmware management and the original media and WhatsApp integrations. **Forget in Prism** clears Prism’s preference and keeps the phone’s Bluetooth pairing.
+Brand-new glasses may need [Ray-Ban’s activation flow](https://www.ray-ban.com/usa/v/how-to-set-up-ray-ban-meta-glasses) first. **Forget in Prism** clears Prism’s preference and automatic listening approval and keeps the phone’s Bluetooth pairing.
 
-## Say “Hey Meta” to ChatGPT
+## Say “Hey Jarvis” to ChatGPT
 
-1. End other calls. If the built-in assistant also responds to “Hey Meta”, turn off its wake phrase in Meta’s settings. Prism cannot switch off the firmware listener.
-2. Try **Test “Hey Meta” offline** from **Setup & permissions**. Wait for the ready tone. Say **“Hey Meta, can you hear me?”** Check the words and the spoken response. This one-minute check needs no account and cannot send messages. Stop the test before continuing.
-3. Tap **ChatGPT → Sign in with ChatGPT**. Sign in on OpenAI’s page in the secure browser and approve sharing your plan if offered. Choose **Return to Prism** if needed. Review what the assistant receives and choose **Allow** if you agree. Wait for Prism to find a fast model.
-4. Tap **Continue setup → Enable auto-listening**. This starts the ongoing voice notification. When you see **Say “Hey Meta”**, try locking your phone and asking **“Hey Meta, what’s the capital of France?”**
-5. Use “Hey Meta” before each new question. You can also say it alone, wait for the prompt, then ask. Speak English. Say **“Hey Meta, stop listening”** to turn automatic listening off.
+1. Open **Setup & permissions → Wake phrase**. Choose **Hey Jarvis** (default), **Hey Meta**, **Hey Prism** or **Custom name**. Enter one English name of 3 to 16 letters. Try two or three clear syllables. Tap **Save wake phrase**. The glasses’ own “Hey Meta” may also answer if you select that name.
+2. Tap **Test “Hey Jarvis” offline** (the label follows your phrase). Say **“Hey Jarvis, can you hear me?”** near the phone. Watch **Phone mic level** as you speak. After Prism recognises the question, it plays “Yes, I can hear you” and shows the name of the output. This one-minute check needs no account and cannot send messages, pictures or questions. End the test before continuing.
+3. Choose **ChatGPT → Sign in with ChatGPT**. Approve sharing your plan in the secure browser if offered, then return to Prism. Review what the assistant receives and choose **Allow** if you agree.
+4. Tap **Continue setup → Enable auto-listening** once. Look for **Say “Hey Jarvis”**. Normal reconnects are quiet. Try **“Hey Jarvis, what time is it?”** for a local answer, then **“Hey Jarvis, what’s the capital of France?”** to check ChatGPT.
+5. Say the phrase before each new question. Ask in one breath or pause for the cue after the name. When the answer ends, Prism waits for the name again. Only a short, pending confirmation or message prompt accepts an answer without the phrase. Say **“Hey Jarvis, stop listening”** to turn off monitoring.
 
 ## Listen on connect
 
-Your first approval lets Prism monitor one saved Bluetooth call device. While the service is running, you can lock the phone or swipe Prism out of Recents. Keep its notification. **Removing the glasses can leave Bluetooth connected and the microphone listening.** Pause or disconnect for privacy.
+While monitoring runs, you can lock the phone or swipe Prism out of Recents. Keep its Android notification. The phone listens for the phrase locally while the saved pair is connected for media. **Taking the glasses off can leave Bluetooth connected and the phone mic listening.** Pause or disconnect for privacy.
 
 | When this happens | What to expect |
 | --- | --- |
-| The saved pair connects for calls | Prism opens that mic and plays a ready tone if enabled. There is no timer in automatic mode. |
-| The pair disconnects | Recording and replies stop. Pending confirmations clear. The notification shows **Waiting for glasses**. The next connection starts a fresh conversation. |
-| A call takes over or the system mutes recording | Prism yields the route and checks for availability again. |
-| Your assistant needs attention | The microphone stays off until the connection and sharing approval are ready. Review **Settings → Account & model**. |
-| You lose internet | Local recognition can still work. Ask your question again when the connection returns. |
-| You tap **Pause** | The mic stays off across reconnections until you tap **Resume**. |
-| You tap **Turn off** | Monitoring and reconnect reminders stop. Enable them again in **Setup & permissions**. |
+| The saved glasses connect for media | Prism checks the connection and starts local wake detection on the phone. Idle listening takes no audio focus. |
+| The pair disconnects | Recording and replies stop. Pending confirmations clear. **Waiting for glasses** appears. The next connection starts a fresh conversation. |
+| A real call starts or another app mutes recording | Prism releases the mic and checks again when the phone is available. |
+| Sign-in or sharing needs attention | The mic stays off. Review **Settings → Account & model**. |
+| You lose internet | The wake detector, offline test, time, date and “Can you hear me?” can still work when configured. Ask online questions again later. |
+| You tap **Pause** | Monitoring stays paused across reconnects until you choose **Resume**. |
+| You choose **Turn off auto-listening** | Monitoring ends. Tap **Enable auto-listening** to start again. |
 
-**If it stays silent**, check **Calls** and **Connected for calls**. End other voice sessions. Disconnect other headsets and reselect your Wayfarers under **Glasses → Bluetooth pairing**. When Android hides an address, Prism checks the connected Bluetooth hands-free profile for a single matching route. If identification is still ambiguous, only a one-time session is available. Prism never chooses a microphone by name alone. Use **Retry** in the session or reconnect if call audio fails.
+**After a reboot, app update or system stop**, look for the mic-off notification and tap **Resume listening** if offered. [Android restricts background microphone starts](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start). A boot or Bluetooth broadcast alone cannot start recording in Prism. If there is no prompt or the app was force-stopped, open Prism once. A previously enabled, unpaused monitor can resume when Prism is visible.
 
-**After a reboot, app update or system stop**, look for **Glasses connected · Mic off** and tap **Resume listening**. [Android restricts background microphone starts](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start). A boot or Bluetooth broadcast cannot by itself start recording here. If there is no prompt or the app was force-stopped, open Prism once. A previously enabled, unpaused monitor can resume when Prism is visible. Check **Settings → Setup & permissions** if access has changed.
+**Battery and music.** Background wake detection uses phone battery. Music may dip while Prism replies. If Samsung suspends Prism, open **Setup & permissions → Background activity** and choose **Battery → Unrestricted** in App info. Check [Samsung’s sleeping app settings](https://www.samsung.com/us/support/answer/ANS10003442/) if needed. Names vary by One UI version.
 
-**Battery and audio** — Keeping a call mic open uses battery and may pause music. If Samsung suspends Prism, open **Setup & permissions → Background activity**, then **Battery → Unrestricted** in App info. You can also check [Samsung’s sleeping apps settings](https://www.samsung.com/us/support/answer/ANS10003442/). Menu names vary by One UI version.
+## Check the voice
+
+- If the wake phrase does nothing, check the notification for the chosen name. Keep the S24 near you and uncovered. Try the offline test in a quiet room. Try a preset if your custom name sounds like ordinary speech.
+- If you hear a different assistant, keep “Hey Jarvis” selected so the firmware wake phrase stays separate. Use **Hands-free** for wake detection. **Talk** and **Live** are manually started conversations.
+- If Prism hears you but you hear nothing, end any real call. Select only the glasses in **Media output** and check **Media volume**. Run a preview under **Voice and speed**. A preview during active auto-listening uses the saved pair.
+- If the offline reply works but ChatGPT fails, check internet access and the selected assistant. If no speakable answer arrives within 15 seconds of asking the provider, Prism cancels the request. Ask again with your wake phrase. There’s no automatic replay. Review **Account & model** if the message mentions sign-in, model access or limits.
+
+## Glasses camera
+
+To ask **“Hey Jarvis, what am I looking at?”**, Prism needs a camera connection as well as Bluetooth media. You can also ask **“What can you see?”** or **“Read this sign.”** Use your chosen wake name. Keep your head still while the glasses take the photo. Observe the capture light and respect the privacy of people nearby.
+
+- **Already using Meta AI on this phone?** This test build uses the experimental still-photo feature in [Meta’s Android toolkit](https://github.com/meta/meta-wearables-dat-android). Pair the glasses there and enable Developer Mode. In Meta AI settings, open App info, tap the app version five times and enable Developer Mode if available. Meta may require account verification. Choose ChatGPT in Prism, then open **Glasses → Glasses camera → Link with Meta AI**. Approve Prism and the glasses camera in the Meta AI prompts. Select the same glasses for media and camera. If available, choose continuing camera access for future questions.
+- **Already have an authorized owner pairing?** See [Optional direct control](#optional-direct-control). This can use the glasses camera without a companion app. It changes who controls the glasses and uses the direct wake settings.
+- **Only Bluetooth paired?** Voice works independently. Without either camera authorization, Prism cannot obtain a picture. It won’t substitute your S24 camera or an old gallery photo.
+
+In Bluetooth mode, an explicit visual question briefly opens the authorized glasses camera. One resized JPEG and the question go to the signed-in ChatGPT model. Choose a model with image input. The photo stays out of the gallery, later questions and other assistants. **Turn off glasses camera** forgets Prism’s link. **Unlink from Meta AI** also starts the removal flow with Meta. Pausing or disconnecting cancels pending capture. Anything already sent remains subject to the provider’s data rules.
 
 ## Choose a voice
 
@@ -67,19 +82,19 @@ Enter keys only in the app’s account fields. **Get an API key** opens the prov
 
 ### Switch by voice
 
-Ask **“Hey Meta, which assistant am I using?”** or **“Hey Meta, list my shortcuts.”** Say **“Hey Meta, switch to Gemini”** or **“Hey Meta, switch to assistant two.”** The numbers follow your home screen. Configure the target account and approve sharing first. Listen for the name and say **“Confirm switch”** or **“Cancel”** without another wake phrase. Respond promptly. Hands-free waits up to 12 seconds after speaking and the switch request expires after 25 seconds. A switch clears recent conversation context.
+Ask **“Hey Jarvis, which assistant am I using?”** or **“Hey Jarvis, list my shortcuts.”** Say **“Hey Jarvis, switch to Gemini”** or **“Hey Jarvis, switch to assistant two.”** The numbers follow your home screen. Configure the target account and approve sharing first. Listen for the name and say **“Confirm switch”** or **“Cancel”** without another wake phrase. Respond promptly. Hands-free waits up to 12 seconds after speaking and the switch request expires after 25 seconds. A switch clears recent conversation context.
 
 ### Talk and Live
 
-End auto-listening before starting another session. **Talk** lets you chat without saying the wake phrase. Select the glasses or choose **Phone** explicitly. English recognition runs locally. Other languages may use networked Android speech services. Standard Talk ends after 90 seconds idle or 15 minutes total. Response timing excludes recognition and headset playback delay.
+End auto-listening before starting another session. **Talk** lets you chat without saying the wake phrase. Choose the glasses or **Phone** for replies. Both use the phone microphone. English recognition runs locally. Other languages may use networked Android speech services. Standard Talk ends after 90 seconds idle or 15 minutes total. Response timing excludes recognition and headset playback delay.
 
-**Live** streams microphone audio to supported models, including Gemini, OpenAI API and Grok. Choose the live model and voice in advanced settings. API charges may apply. Live does not execute local WhatsApp or assistant-switch commands.
+**Live** is off by default. When started manually, it streams phone microphone audio to supported models, including Gemini, OpenAI API and Grok. Choose the live model and voice in advanced settings. API charges may apply. Live does not execute local WhatsApp or assistant-switch commands.
 
 For a timed alternative, open **Glasses → Hands-free → One-time session**. Choose a duration or **Start from Quick Settings**. The optional Talk tile can stop an active session, including auto-listening.
 
 ### What you share
 
-Wake detection uses a short rolling buffer in phone memory. English speech recognition and voice rendering work offline. General questions, reply instructions and up to five recent exchanges go to the approved provider as text. Bluetooth Hands-free sends no camera feed. Live audio and optional direct-control features work differently. Anyone close enough to be heard could issue a command. Pause for private conversations.
+Wake detection uses a short rolling buffer in phone memory. English speech recognition and voice rendering work offline. General questions, reply instructions and up to five recent exchanges go to the approved provider as text. For a visual question, an explicitly linked glasses camera can share one photo with ChatGPT. No audio or continuous video goes to ChatGPT in Hands-free. Live audio and optional direct-control features work differently. Anyone close enough to be heard could issue a command. Pause for private conversations.
 
 ## WhatsApp
 
@@ -97,7 +112,7 @@ To opt in, enter your own full phone number starting with + and the country code
 
 Open **Settings → Setup & permissions → Optional permissions** for Contacts or notification access. Allow Contacts only for name lookup. Save the full phone number with its country code for the most reliable match.
 
-For a step-by-step message, say **“Hey Meta, send a WhatsApp message.”** Wait for the name prompt, then the message prompt. For a single request, try **“Hey Meta, WhatsApp Alex saying I'm on my way.”** If multiple contacts match, use the exact name or an international number. Listen to the recipient, number ending and message. Wait for the tone in Hands-free. Say **“send it”** only when correct. Hands-free waits up to 12 seconds for a reply after the readback, then cancels. No extra wake phrase is needed. The underlying voice draft expires after 45 seconds including playback time. For an unclear command, repeat it from the beginning with the wake phrase. An official-app or manually composed draft lasts two minutes. Confirmation is tied to its source, draft and destination. A model's answer cannot authorise a send. Check WhatsApp before repeating an uncertain send. An accepted send does not establish delivery.
+For a step-by-step message, say **“Hey Jarvis, send a WhatsApp message.”** Wait for the name prompt, then the message prompt. For a single request, try **“Hey Jarvis, WhatsApp Alex saying I'm on my way.”** If multiple contacts match, use the exact name or an international number. Listen to the recipient, number ending and message. Wait for the tone in Hands-free. Say **“send it”** only when correct. Hands-free waits up to 12 seconds for a reply after the readback, then cancels. No extra wake phrase is needed. The underlying voice draft expires after 45 seconds including playback time. For an unclear command, repeat it from the beginning with the wake phrase. An official-app or manually composed draft lasts two minutes. Confirmation is tied to its source, draft and destination. A model's answer cannot authorise a send. Check WhatsApp before repeating an uncertain send. An accepted send does not establish delivery.
 
 Use **Unlink device** to ask WhatsApp to sign out. Also check **Linked devices** in WhatsApp and revoke the entry there if necessary. **Forget local session** removes only the local data. Revoke the entry before clearing Prism's data or uninstalling.
 
@@ -110,4 +125,5 @@ If you already have a password-protected Visor Android backup of your own workin
 1. Finish imports and test your assistant first. Keep your existing recovery options. You can skip this entire section for Bluetooth voice.
 2. Open **Glasses → Advanced device control → Import pairing backup**. Select the encrypted backup made with **Include keys and accounts**. Keep it and its passphrase private. Tap **Review pairing**, check the serial ending, then **Save pairing**. Prism keeps only the active glasses pairing. Your logins, other devices and provider keys stay as they are. Remove temporary copies of sensitive backups when finished.
 3. Close competing controller sessions. Choose **Connect directly → Continue** and review the requested access. Check the connection before trying **Camera and live view** or **Photos and videos**. Follow local recording rules and respect people’s privacy.
-4. To return, end active sessions, let imports finish and open **Settings → Glasses → Return to Bluetooth**. Review your hands-free setup. If you also use Meta AI, check its original pairing and WhatsApp link. Avoid a factory reset as a troubleshooting shortcut.
+4. To ask about your view in direct mode, choose **ChatGPT** and turn on **Glasses camera → Visual questions**. Say **“Hey Meta, what am I looking at?”** with the glasses’ own wake phrase enabled. A visual request needs a new photo. Video, photo imports and other direct features have separate history settings.
+5. To return, end active sessions, let imports finish and open **Settings → Glasses → Return to Bluetooth**. Review your hands-free setup. If you also use Meta AI, check its original pairing and WhatsApp link. Avoid a factory reset as a troubleshooting shortcut.

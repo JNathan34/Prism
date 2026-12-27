@@ -33,7 +33,7 @@ internal object WakeWords {
         """^(?:what|when|where|who|why|which|how|can|could|would|will|should|is|are|do|does|did|tell|explain|give|find|help|show|list|switch(?:ed)?|changed?|stop(?:ped)?|end|cancel|send|reply|replied|message|text|wh?ats?app)\b""",
         RegexOption.IGNORE_CASE,
     )
-    // Require corroboration before accepting alternative spellings from call audio.
+    // Require corroboration before accepting alternative spellings from microphone audio.
     private val ambiguous = Regex(
         """^(?:hay[,\s]+(?:meta|metta)|(?:hey|he)[,\s]+(?:metta|meda|meada|mata|merta)|pay matter)""" + BOUNDARY,
         RegexOption.IGNORE_CASE,
@@ -111,6 +111,7 @@ internal object WakeWords {
  */
 internal class WakeEngine(
     private val assets: AssetManager?, private val root: String = "voice", keywords: String = root + "/keywords.txt",
+    private val name: WakeName = WakeName.META, pieces: String = root + "/name-pieces.tsv",
 ) : AutoCloseable {
     private enum class Stage { OFF, ARMED, FIRST, ASK, LOCAL, TALK }
     private var stage = Stage.OFF
@@ -126,6 +127,11 @@ internal class WakeEngine(
     private val window = FloatArray(512)
     private val ring = FloatArray(RATE * 2)
     private val frame = FloatArray(320)
+    // VAD can trim the breathy H from "Hey". Retain only the start of a detected
+    // wake for the word check. The rest of a long utterance still streams normally.
+    private val opening = FloatArray(if (name.meta) 0 else RATE * 3)
+    private val extraKeywords = if (name.meta) "" else name.keywords(
+        assets?.open(pieces) ?: java.io.File(pieces).inputStream())
     private val features = FeatureConfig(sampleRate = RATE, featureDim = 80)
     private var keywordStream: OnlineStream? = null
     private var shiftedStream: OnlineStream? = null
@@ -157,10 +163,12 @@ internal class WakeEngine(
         try {
             spotter = KeywordSpotter(assets, KeywordSpotterConfig(
                 featConfig = features, modelConfig = model("wake"), keywordsFile = keywords,
-                maxActivePaths = 4, keywordsScore = 2.3f, keywordsThreshold = .08f, numTrailingBlanks = 1,
+                maxActivePaths = if (name === WakeName.JARVIS) 8 else 4,
+                keywordsScore = if (name.meta) 2.3f else 3f,
+                keywordsThreshold = if (name.meta) .08f else .065f, numTrailingBlanks = 1,
             ))
             vad = Vad(assets, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(
-                model = root + "/silero_vad.onnx", threshold = .47f, minSilenceDuration = .46f,
+                model = root + "/silero_vad.onnx", threshold = .47f, minSilenceDuration = .384f,
                 minSpeechDuration = MIN_SPEECH.toFloat() / RATE, windowSize = 512, maxSpeechDuration = 17f,
             ), sampleRate = RATE, numThreads = 1))
             recognizer = OnlineRecognizer(assets, OnlineRecognizerConfig(
@@ -200,6 +208,7 @@ internal class WakeEngine(
         window.fill(0f)
         frame.fill(0f)
         ring.fill(0f)
+        opening.fill(0f)
     }
 
     /** TALK is available only in a manual English conversation the user just started. */
@@ -214,7 +223,7 @@ internal class WakeEngine(
     }
 
     /**
-     * A call link can have continuous hiss above the quiet threshold. Adapt only to a full
+     * A microphone can have continuous hiss above the quiet threshold. Adapt only to a full
      * second of sustained sound. A single loud frame or a brief voice cannot raise the gate.
      * Retain the lead-in in the ring even when the keyword decoder is asleep.
      */
@@ -222,7 +231,7 @@ internal class WakeEngine(
         var peak = 0
         for (sample in pcm) peak = maxOf(peak, kotlin.math.abs(sample.toInt()))
         val limit = threshold
-        // A missing 20 ms Bluetooth packet can arrive as zeros. Measure adjacent frames
+        // A missing 20 ms recording block can arrive as zeros. Measure adjacent frames
         // together so one dropout cannot make a noisy room look completely silent.
         quietest = minOf(quietest, maxOf(previousPeak, peak))
         previousPeak = peak
@@ -246,7 +255,7 @@ internal class WakeEngine(
     private fun heardKeyword(stream: OnlineStream): Boolean {
         while (spotter.isReady(stream)) {
             spotter.decode(stream)
-            if (spotter.getResult(stream).keyword.isNotBlank()) return true
+            if (name.selected(spotter.getResult(stream).keyword)) return true
         }
         return false
     }
@@ -280,25 +289,35 @@ internal class WakeEngine(
                 // both decoders to the onset instead of the time the glasses connected.
                 val idle = !renew && used >= RATE
                 val noisy = idle && threshold > QUIET_PEAK
-                val prefix = if (noisy) NOISY_LEAD else LEAD
+                val quietJarvis = idle && !noisy && name === WakeName.JARVIS
+                val prefix = when {
+                    noisy -> NOISY_LEAD
+                    quietJarvis -> JARVIS_LEAD
+                    else -> LEAD
+                }
                 val tail = pcm.size - onset
                 // Rewind to a full 10 ms feature frame. A few noisy samples at the start of
-                // a Bluetooth packet should not shift every keyword feature that follows.
+                // a recording block should not shift every keyword feature that follows.
                 val lead = FloatArray(if (idle) minOf(used, prefix + tail + onset % HOP) else used)
                 if (idle) used = minOf(used, SPEECH_LEAD + tail)
                 val start = (head + ring.size - lead.size) % ring.size
                 val first = minOf(lead.size, ring.size - start)
                 ring.copyInto(lead, 0, start, start + first)
                 if (first < lead.size) ring.copyInto(lead, first, 0, lead.size - first)
-                keywordStream = spotter.createStream("")
+                keywordStream = spotter.createStream(extraKeywords)
                 checkNotNull(keywordStream).acceptWaveform(lead, RATE)
                 keywordSamples = lead.size
-                // Steady hiss makes the keyword model sensitive to where its first audio
-                // block starts. Briefly check a second alignment with the same model. The
-                // speech and wake-phrase verification below still have to agree.
-                if ((noisy || renew) && lead.size > NOISE_SHIFT) {
-                    shiftedStream = spotter.createStream("")
-                    checkNotNull(shiftedStream).acceptWaveform(lead.copyOfRange(NOISE_SHIFT, lead.size), RATE)
+                // The start of a word can split across feature blocks after a long pause.
+                // Check two offsets for the opening seconds only, sharing a single model.
+                // Both read existing audio. The transcript still needs a clear wake phrase.
+                val shift = when {
+                    noisy || renew -> NOISE_SHIFT
+                    quietJarvis -> JARVIS_SHIFT
+                    else -> 0
+                }
+                if (shift > 0 && lead.size > shift) {
+                    shiftedStream = spotter.createStream(extraKeywords)
+                    checkNotNull(shiftedStream).acceptWaveform(lead.copyOfRange(shift, lead.size), RATE)
                 }
             } else {
                 stream.acceptWaveform(block, RATE)
@@ -332,21 +351,34 @@ internal class WakeEngine(
             val text = transcribe(segment.samples, start = segment.start)
             if (text.isBlank()) continue
             val words = if (stage == Stage.FIRST) {
-                val question = WakeWords.verifyHomophone(text) { transcribe(segment.samples, 800) }
+                var repeated: String? = null
+                val question = name.verify(text) {
+                    // A short, clipped wake can merge with the first word ("Jarvis what").
+                    // Try another feature boundary only after the spotter and prefix gate.
+                    // Never pass an approximate reading to the camera or a provider.
+                    val first = transcribe(segment.samples, RETRY_LEAD, segment.start)
+                    repeated = first
+                    if (name === WakeName.JARVIS && segment.samples.size < 4 * RATE &&
+                        name.remove(first) == null && name.localJarvis(text, first) == null)
+                        transcribe(segment.samples, LONG_LEAD, segment.start)
+                    else first
+                }
                 if (question == null) {
+                    val local = repeated?.let { name.localJarvis(text, it) }
                     pause()
-                    return WakeEvent.Expired
+                    return if (local == null) WakeEvent.Expired else WakeEvent.Question(local, localOnly = true)
                 }
                 question
             } else text
             if (words.isBlank()) {
                 stage = Stage.ASK
+                opening.fill(0f)
                 elapsed = 0
                 return WakeEvent.Prompt
             }
             val checked = if (stage == Stage.LOCAL) words else WakeWords.recoverDraft(words) {
-                val retry = transcribe(segment.samples, 800)
-                if (stage == Stage.FIRST) WakeWords.afterWake(retry) else retry
+                val retry = transcribe(segment.samples, RETRY_LEAD, segment.start)
+                if (stage == Stage.FIRST) name.remove(retry) else retry
             }
             val result = WakeEvent.Question(checked, localOnly = stage == Stage.LOCAL)
             pause()
@@ -364,6 +396,7 @@ internal class WakeEngine(
     }
 
     private fun accept(sample: Float) {
+        if (stage == Stage.FIRST && received + windowSize < opening.size) opening[received + windowSize] = sample
         window[windowSize++] = sample
         if (windowSize == window.size) {
             vad.acceptWaveform(window)
@@ -374,7 +407,7 @@ internal class WakeEngine(
 
     /**
      * The packaged Silero v4 detector includes the minimum speech duration and two windows
-     * before the onset. Keep over 460 ms back because VAD trims silence at the end. Predicting
+     * before the onset. Keep half a second back because VAD trims silence at the end. Predicting
      * the segment is just a latency optimisation. Only use it after the final boundaries agree.
      */
     private fun advanceSpeech() {
@@ -399,11 +432,27 @@ internal class WakeEngine(
         if (first < piece.size) recent.copyInto(piece, first, 0, piece.size - first)
         val stream = partial ?: recognizer.createStream("").also {
             partial = it
-            it.acceptWaveform(FloatArray(ASR_LEAD), RATE)
+            it.acceptWaveform(leadIn(predictedStart, ASR_LEAD), RATE)
         }
         stream.acceptWaveform(piece, RATE)
         decoded += piece.size
         while (recognizer.isReady(stream)) recognizer.decode(stream)
+    }
+
+    private fun leadIn(start: Int, lead: Int): FloatArray {
+        if (stage != Stage.FIRST || name.meta || start !in 1..opening.size)
+            return FloatArray(if (lead == ASR_LEAD) lead else 800)
+        val first = lead == ASR_LEAD
+        val real = minOf(start, 2048)
+        // If the first pass clipped a soft "Hey", re-align to the sound itself. VAD can
+        // put the first consonant either side of its boundary after long periods of silence.
+        val pad = if (first) 240 else {
+            val from = start - real
+            val to = minOf(start + 2048, opening.size)
+            val onset = (from until to).firstOrNull { kotlin.math.abs(opening[it]) > QUIET_PEAK / 32768f }
+            if (onset == null) lead else (lead - (onset - from)).coerceAtLeast(0)
+        }
+        return FloatArray(pad + real).also { opening.copyInto(it, pad, start - real, start) }
     }
 
     private fun transcribe(samples: FloatArray, lead: Int = ASR_LEAD, start: Long = -1L): String {
@@ -415,8 +464,10 @@ internal class WakeEngine(
         try {
             // Kroko needs a complete final decoding chunk. Pad in memory, never wait on the user.
             val skip = if (prepared == null) 0 else decoded
-            val pad = if (prepared == null) lead else 0
+            val before = if (prepared == null) leadIn(start.toInt(), lead) else null
+            val pad = before?.size ?: 0
             val audio = FloatArray(pad + samples.size - skip + 28800)
+            before?.copyInto(audio)
             samples.copyInto(audio, pad, skip)
             stream.acceptWaveform(audio, RATE)
             stream.inputFinished()
@@ -439,8 +490,12 @@ internal class WakeEngine(
     private companion object {
         const val RATE = 16000
         const val ASR_LEAD = 2500
+        const val RETRY_LEAD = 4640 // 290 ms to the onset
+        const val LONG_LEAD = 7360 // 460 ms, only for a short ambiguous Jarvis request
         const val MIN_SPEECH = 2080 // 130 ms at 16 kHz
         const val HOP = RATE / 100
+        const val JARVIS_LEAD = 43 * HOP
+        const val JARVIS_SHIFT = 9 * HOP
         const val NOISY_LEAD = 68 * HOP
         const val NOISE_SHIFT = 12 * HOP
         const val QUIET_PEAK = 160 // Under -46 dBFS. Samples still stay in the local ring.

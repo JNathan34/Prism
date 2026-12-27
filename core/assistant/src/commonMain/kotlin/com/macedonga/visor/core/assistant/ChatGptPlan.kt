@@ -36,7 +36,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class ChatGptPlan(
     private val prefs: Prefs, private val store: AssistantConfigStore,
     private val verifySignature: suspend (String) -> Unit = { error("A platform identity verifier is required") },
-) : ChatGptAccount {
+) : ChatGptAccount, VoicePlan {
     private val accountLock = Any()
     private val _revocationPending = MutableStateFlow(false)
     val revocationPending = _revocationPending.asStateFlow()
@@ -312,13 +312,19 @@ class ChatGptPlan(
      * One Responses API call paid by the plan: streamed, as the plan requires, and read to its last event. The final
      * response object, or an error worded as the other providers' are.
      */
-    override suspend fun respond(body: JSONObject): JSONObject = spoken(body) { }
+    override suspend fun respond(body: JSONObject): JSONObject = spoken(body, {}) { }
 
-    internal suspend fun spoken(body: JSONObject, delta: (String) -> Unit): JSONObject {
+    override suspend fun spoken(body: JSONObject, checkTurn: () -> Unit, delta: (String) -> Unit): JSONObject {
         val request = JSONObject(body.toString()).put("stream", true).put("store", false)
+        val account = revision
         var refreshed = false
         while (true) {
             val access = token()
+            // Authorization can suspend to refresh a token. Recheck permission after that delay,
+            // including when the service retries an expired session.
+            currentCoroutineContext().ensureActive()
+            check(account == revision) { "ChatGPT session changed" }
+            checkTurn()
             val (code, answer) = stream(request, access, delta)
             if (code == 401) {
                 if (refreshed) error("ChatGPT did not accept the renewed session")
@@ -483,7 +489,7 @@ class ChatGptPlan(
         val words = err?.optString("message").orEmpty().ifEmpty { json?.optString("detail").orEmpty() }.ifEmpty { code }
         // A capability the plan does not offer, such as a tool, is refused as a server refuses a field.
         val shown = if (code == UNSUPPORTED) 400 else status
-        error("the model answered $shown: ${words.ifEmpty { "no reason given" }}")
+        throw ModelRefused(shown, words.ifEmpty { "no reason given" }, refusalOf(shown, words))
     }
 
     private fun problem(code: Int, text: String): String {

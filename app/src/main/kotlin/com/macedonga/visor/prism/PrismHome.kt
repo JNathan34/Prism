@@ -85,6 +85,7 @@ class PrismViewModel @Inject constructor(
     val connection: GlassesConnection, val pairs: Pairs, val talk: TalkController,
     val outbox: WhatsAppOutbox, val transfer: PairingTransfer,
     val nearby: com.macedonga.visor.setup.NearbyGlasses, val headset: HeadsetPreference,
+    val vision: GlassesVision,
 ) : ViewModel() {
     init { pairs.refresh() }
 
@@ -348,19 +349,20 @@ private fun AssistantControls(state: HomeState, selected: Provider, open: (NavKe
         state.standby == Standby.BLOCKED -> "Checking Bluetooth"
         state.waiting -> "Waiting for glasses"
         state.phase == VoicePhase.OPENING -> "Connecting audio"
+        state.phase == VoicePhase.LOOKING -> "Looking through your glasses…"
         state.phase == VoicePhase.THINKING -> "Thinking…"
         state.phase == VoicePhase.SPEAKING -> "Speaking"
         state.phase == VoicePhase.LISTENING -> "Listening"
-        listening -> "Say “Hey Meta”"
+        listening -> "Say “${LocalStyle.current.phrase}”"
         direct -> if (state.ready) "Glasses controls" else "Connect " + selected.label
         else -> "Hands-free"
     }
     val description = when {
         state.waiting || state.paused -> "Mic off · Listen on connect"
-        state.calling -> selected.label + " · " + state.voice.voice.title
+        state.calling -> selected.label + " · " + state.voice.voice.title + " · Phone mic"
         direct -> "Direct control"
         state.savedBluetooth && state.ready && state.permissions -> "Listen on connect is off"
-        else -> "Say “Hey Meta” to ask " + selected.label
+        else -> "Say “${LocalStyle.current.phrase}” to ask " + selected.label
     }
     Group {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = primary)
@@ -394,7 +396,7 @@ private fun AssistantControls(state: HomeState, selected: Provider, open: (NavKe
         state.savedBluetooth || state.ready || state.permissions -> "Continue setup"
         else -> "Set up Prism"
     }, icon = Icons.Glasses, onClick = primary)
-    else Action(if (state.calling) "Open conversation" else "Talk to " + selected.label, icon = Icons.Voice) { open(VoiceKey) }
+    else Action(if (state.automatic) "Manage hands-free" else if (state.calling) "Open conversation" else "Talk to " + selected.label, icon = Icons.Voice) { open(VoiceKey) }
 }
 
 @Composable

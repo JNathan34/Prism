@@ -7,7 +7,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothLeAudio
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
@@ -43,7 +43,7 @@ class GlassesConnectionReceiver : BroadcastReceiver() {
         val device = IntentCompat.getParcelableExtra(intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
             ?: return
         if (headsetIdentity(device.address) != grant.headset.address) return
-        val profile = intent.action == BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED ||
+        val profile = intent.action == BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED ||
             (Build.VERSION.SDK_INT >= 33 && intent.action == BluetoothLeAudio.ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED)
         val lost = when {
             profile -> when (intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)) {
@@ -59,7 +59,7 @@ class GlassesConnectionReceiver : BroadcastReceiver() {
         if (lost) auto.dismissReminder()
         if (controller.state.value.active) {
             // Losing a BLE side link need not mean losing a classic headset. Consult Android’s
-            // current call devices on ACL changes. A call-profile disconnect stops audio immediately.
+            // current media devices on ACL changes. A media-profile disconnect stops audio immediately.
             controller.connectionChanged?.invoke(when {
                 !profile -> ConnectionSignal.REFRESH
                 lost -> ConnectionSignal.PROFILE_LOST
@@ -76,7 +76,7 @@ class GlassesConnectionReceiver : BroadcastReceiver() {
         val pending = goAsync()
         controller.reminderCheck = CoroutineScope(Dispatchers.Main.immediate).launch {
             try {
-                // Android can advertise the headset seconds before the call audio port exists.
+                // Android can advertise the headset seconds before the media audio port exists.
                 for (waitMs in listOf(0L, 400L, 800L, 1_600L, 2_400L)) {
                     delay(waitMs)
                     if (controller.state.value.active || grant != auto.read() || !auto.allowed()) break
@@ -107,7 +107,7 @@ internal fun offerResume(context: Context, grant: AutoGrant) {
     val notification = Notification.Builder(context, "prism_voice")
         .setSmallIcon(R.drawable.ic_stat_visor).setOnlyAlertOnce(true)
         .setContentTitle("Glasses connected · Mic off")
-        .setContentText("Tap to resume “Hey Meta” on your saved glasses.")
+        .setContentText("Tap to resume “${Personalisation.read(context).phrase}” with the phone mic.")
         .setContentIntent(resume).setAutoCancel(true)
         .addAction(Notification.Action.Builder(null, "Resume listening", resume).build())
         .addAction(Notification.Action.Builder(null, "Turn off", disable).build())

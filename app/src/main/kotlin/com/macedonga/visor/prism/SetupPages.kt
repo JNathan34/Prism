@@ -119,7 +119,7 @@ internal fun ProvidersPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
                 }
             }
         }
-        Detail(Icons.Ear, "Switch by voice", "Try “Hey Meta, switch to Gemini” or “Switch to assistant two”. Listen for the name, then say “Confirm switch”. The numbers follow your home screen. Say “List my shortcuts” to hear them.")
+        Detail(Icons.Ear, "Switch by voice", "Try “${LocalStyle.current.phrase}, switch to Gemini” or “Switch to assistant two”. Listen for the name, then say “Confirm switch”. The numbers follow your home screen. Say “List my shortcuts” to hear them.")
         Note("Your phone’s digital assistant stays the same. Meta AI here uses Meta’s Muse models with a developer key.")
     }
 }
@@ -164,16 +164,18 @@ internal fun DevicesPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
         Note("Gen 2  ·  RW4012", color = Ice)
         if (voice.active) Action(if (voice.automatic) "Manage auto-listening" else "Return to active session",
             icon = Icons.Voice) { open(VoiceKey) }
-        else Action(if (headset != null) "Set up “Hey Meta”" else "Pair glasses with Prism", icon = Icons.Glasses) {
+        else Action(if (headset != null) "Set up “${LocalStyle.current.phrase}”" else "Pair glasses with Prism", icon = Icons.Glasses) {
             open(if (headset != null) HandsFreeKey else BluetoothKey)
         }
         Group {
-            Detail(Icons.Ear, "Hands-free", "Say “Hey Meta” over Bluetooth. Choose automatic start when your glasses connect.",
+            Detail(Icons.Ear, "Hands-free", "Say “${LocalStyle.current.phrase}” near your phone. Hear the answer in your glasses.",
                 tint = Lilac) { open(if (voice.active) VoiceKey else HandsFreeKey) }
             Rule()
             Detail(Icons.Plug, "Bluetooth pairing", headset?.name ?: "Find glasses or use a connected pair.") {
                 open(if (voice.active) VoiceKey else BluetoothKey)
             }
+            Rule()
+            Detail(Icons.Camera, "Glasses camera", "Ask ChatGPT about what you see.", tint = Ice) { open(VisionKey) }
             Rule()
             Detail(Icons.Chat, "WhatsApp", "Choose how to send and reply.", tint = Mint) { open(MessagesKey) }
             Rule()

@@ -38,7 +38,7 @@ class TalkTile : TileService() {
         tile.subtitle = when {
             talk.state.value.automatic -> "Turn off auto-listening"
             active -> "End conversation"
-            wake -> "Hey Meta"
+            wake -> Personalisation.read(this).phrase
             else -> store.config.value.provider.label
         }
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
@@ -88,7 +88,7 @@ class TileTalkActivity : ComponentActivity() {
             config.readyForVoice && store.allows(config.service) && allows(Manifest.permission.RECORD_AUDIO) &&
             allows(Manifest.permission.BLUETOOTH_CONNECT)) {
             val prefs = getSharedPreferences("quick_talk", Context.MODE_PRIVATE)
-            val target = prefs.getString("headset", null)
+            val target = prefs.getString("headset", null)?.takeIf { prefs.getBoolean("phone_mic_approved", false) }
             val wake = WakeDuration.entries.firstOrNull { it.name == prefs.getString("wake", null) }
             val audio = audioChoices(this).singleOrNull { it.bluetooth && it.identity == target && target != null }
             // Only reuse the exact Bluetooth address the user marked, never another headset or the phone.
@@ -109,6 +109,7 @@ internal fun addTalkTile(context: Context, target: AudioChoice?, wake: WakeDurat
     val saved = target?.takeIf { it.bluetooth }?.identity
     settings.edit {
         putString("headset", saved)
+        putBoolean("phone_mic_approved", saved != null)
         putString("wake", wake?.name.takeIf { saved != null })
     }
     fun tip(text: String) { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }

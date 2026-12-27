@@ -72,12 +72,12 @@ class PrismScreenTest {
             current = current.copy(calling = true, savedBluetooth = true, connected = true, handsFree = true,
                 automatic = true, phase = VoicePhase.ARMED, permissions = true)
         }
-        compose.onNodeWithText("Say “Hey Meta”").assertIsDisplayed()
+        compose.onNodeWithText("Say “Hey Jarvis”").assertIsDisplayed()
         compose.onNodeWithContentDescription("Pause listening").assertIsDisplayed()
         compose.onNodeWithText("Voice and speed").assertIsDisplayed()
         picture("active")
         compose.onNodeWithText("Meta AI").performClick().assertIsSelected()
-        compose.onNodeWithText("Meta AI · Iris").assertIsDisplayed()
+        compose.onNodeWithText("Meta AI · Iris · Phone mic").assertIsDisplayed()
         compose.runOnIdle {
             current = current.copy(calling = false, handsFree = false, automatic = false, phase = VoicePhase.IDLE)
         }
@@ -126,16 +126,35 @@ class PrismScreenTest {
     }
 
     @Test fun handsFreeShowsWhichPhraseArmsTheNextTurn() {
+        var state by mutableStateOf(VoiceState(VoicePhase.ARMED, device = "Wayfarer", wake = WakeDuration.MANUAL, automatic = true))
+        var interrupted = false
+        var stopped = false
         compose.setContent {
             VisorTheme {
-                CallScreen("ChatGPT", VoiceState(VoicePhase.ARMED, device = "Wayfarer", wake = WakeDuration.HOUR),
-                    false, {}, {}, {}, {}, {})
+                HandsFreePanel(state, "ChatGPT", "Iris", false, {}, {}, {}, { interrupted = true }, { stopped = true })
             }
         }
-        compose.onNodeWithText("Say “Hey Meta”").assertIsDisplayed()
-        compose.onNodeWithText("Interrupt").assertIsNotEnabled()
-        compose.onNodeWithText("End session").assertIsDisplayed()
+        compose.onNodeWithText("Say “Hey Jarvis”").assertIsDisplayed()
+        compose.onNodeWithText("Ready · Phone mic").assertIsDisplayed()
+        compose.onNodeWithText("Phone mic level").assertDoesNotExist()
+        compose.onNodeWithText("Interrupt").assertDoesNotExist()
+        compose.onNodeWithText("End session").assertDoesNotExist()
+        compose.onNodeWithText("Pause").assertIsDisplayed()
         picture("armed-fixture")
+        compose.runOnIdle { state = state.copy(phase = VoicePhase.LOOKING, heard = "What am I looking at?") }
+        compose.onNodeWithText("Looking through your glasses…").assertIsDisplayed()
+        compose.onNodeWithText("Interrupt").performClick()
+        assertTrue(interrupted)
+        compose.runOnIdle { state = state.copy(phase = VoicePhase.ARMED, wake = WakeDuration.TEST, automatic = false, heard = "") }
+        compose.onNodeWithText("Offline test").assertIsDisplayed()
+        compose.onNodeWithText("Phone mic level").assertIsDisplayed()
+        compose.runOnIdle { state = state.copy(firstSoundMs = 222, level = 47) }
+        compose.onNodeWithText("Reply sent to Wayfarer.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Finish test").performScrollTo().performClick()
+        assertTrue(stopped)
+        compose.runOnIdle { state = state.copy(wake = WakeDuration.HOUR) }
+        compose.onNodeWithText("Stop listening").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("End session").assertDoesNotExist()
     }
 
     @Test fun voiceControls() {
@@ -143,7 +162,7 @@ class PrismScreenTest {
         var ended = false
         compose.setContent {
             VisorTheme {
-                CallScreen("Gemini Live", VoiceState(VoicePhase.LISTENING, true, "Wayfarer"), false,
+                ConversationScreen("Gemini Live", VoiceState(VoicePhase.LISTENING, true, "Wayfarer"), false,
                     {}, { muted = true }, {}, { ended = true }, {})
             }
         }

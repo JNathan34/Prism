@@ -46,7 +46,7 @@ class OfflineWakeTest {
     }
 
     // Cross-check the bundled speech synthesiser, the keyword spotter and the command recogniser
-    // together. This is a synthetic smoke test. The Bluetooth microphone is not simulated here.
+    // together. This is a synthetic smoke test. The phone microphone is not simulated here.
     private fun at16k(clip: VoiceClip): ShortArray {
         val frames = (clip.samples.size * 16000L / clip.rate).toInt()
         val pcm = ShortArray(6400 + frames + 17600)
@@ -58,6 +58,148 @@ class OfflineWakeTest {
             pcm[index + 6400] = (sum / (end - start)).toShort()
         }
         return pcm
+    }
+
+    @Test fun jarvisAndCustomWake() {
+        val (assets, keywords) = fixtures()
+        val folder = File(File(requireNotNull(System.getProperty("prism.voice.fixtures"))).parentFile, "jarvis-v5")
+        val clips = folder.listFiles().orEmpty().filter { it.extension == "wav" }.sortedBy { it.name }
+        val pieces = File("src/main/assets/voice/name-pieces.tsv").absolutePath
+        check(clips.size >= 40) { "Run scripts/Test-Wake.ps1 to refresh speech fixtures." }
+        for ((name, range) in listOf("Jarvis" to 0..13, "Prism" to 16..17, "Cody" to 18..19)) {
+            var woke = 0
+            var accepted = 0
+            var camera = 0
+            var visualQuestions = 0
+            var count = 0
+            var negative = 0
+            val errors = mutableListOf<String>()
+            WakeEngine(null, assets, keywords, requireNotNull(WakeName.parse(name)), pieces).use { engine ->
+                for (clip in clips) {
+                    val id = clip.nameWithoutExtension.substringAfterLast('_').toInt()
+                    if (name != "Jarvis" && id !in range && id !in setOf(0, 2, 14, 15, 31, 37)) continue
+                    val expected = id in range
+                    engine.arm()
+                    val events = feed(engine, samples(clip))
+                    val question = events.filterIsInstance<WakeEvent.Question>().singleOrNull()
+                    val ok = WakeEvent.Prompt in events || question != null
+                    if (expected) {
+                        count++
+                        if (WakeEvent.Detected in events) woke++
+                        if (ok) accepted++ else println("$name missed " + clip.name + " " + events)
+                        if (id in setOf(2, 3, 16, 18)) {
+                            visualQuestions++
+                            if (question?.words?.lowercase()?.trimEnd('?', '.') == "what am i looking at") camera++
+                            else println("Synthetic camera mismatch " + clip.name + " " + events)
+                        }
+                    } else {
+                        negative++
+                        if (ok) errors.add(clip.name + " " + events)
+                    }
+                }
+            }
+            println("$name hits $woke/$count, accepted $accepted, exact camera $camera, false " + errors.size + "/" + negative)
+            assertTrue(errors.toString(), errors.isEmpty())
+            if (name == "Jarvis") {
+                assertTrue(accepted >= count * .93)
+                assertTrue(visualQuestions > 0 && camera >= visualQuestions * .90)
+            } else assertTrue(accepted >= count * 0.75)
+        }
+    }
+
+    @Test fun jarvisFirstRequestAndTwoPartWakeAfterStandby() {
+        val (assets, keywords) = fixtures()
+        val folder = File(File(requireNotNull(System.getProperty("prism.voice.fixtures"))).parentFile, "jarvis-v5")
+        val pieces = File("src/main/assets/voice/name-pieces.tsv").absolutePath
+        val prefixes = folder.listFiles().orEmpty().filter { it.name.endsWith("_0.wav") }
+            .map { it.name.removeSuffix("_0.wav") }.sorted()
+        check(prefixes.isNotEmpty())
+        val quiet = ShortArray(320)
+        val noise = java.util.SplittableRandom(1258)
+        val intervals = listOf(4, 35, 180, 15 * 60)
+        val total = intervals.size * prefixes.size
+        var one = 0
+        var two = 0
+        fun heard(events: List<WakeEvent>) = events.filterIsInstance<WakeEvent.Question>().singleOrNull()
+            ?.let { !it.localOnly && it.words.lowercase().trimEnd('?', '.') == "what am i looking at" } == true
+        WakeEngine(null, assets, keywords, WakeName.JARVIS, pieces).use { engine ->
+            fun wait(seconds: Int) {
+                repeat(seconds * 50) {
+                    for (i in quiet.indices) quiet[i] = noise.nextInt(-35, 36).toShort()
+                    assertNull(engine.feed(quiet))
+                }
+            }
+            for (prefix in prefixes) {
+                fun clip(id: Int) = samples(File(folder, prefix + "_" + id + ".wav"))
+                val name = clip(0)
+                val question = clip(37)
+                val request = clip(2)
+                for (seconds in intervals) {
+                    engine.arm()
+                    wait(seconds)
+                    val first = feed(engine, request)
+                    if (heard(first)) one++ else println("Jarvis standby one " + prefix + " " + seconds + " " + first)
+                    engine.arm()
+                    wait(4)
+                    val events = feed(engine, name)
+                    val next = feed(engine, question)
+                    if (WakeEvent.Prompt in events && heard(next)) two++
+                    else println("Jarvis standby two " + prefix + " " + events + " " + next)
+                    // Neither old audio nor a new question without the name can trigger a second answer.
+                    engine.arm()
+                    assertTrue(feed(engine, question).none { it is WakeEvent.Question || it == WakeEvent.Prompt })
+                    engine.pause()
+                    assertTrue(feed(engine, request).isEmpty())
+                }
+            }
+        }
+        println("Jarvis standby. Exact visual question in one breath " + one + "/" + total +
+            ", with a pause " + two + "/" + total)
+        assertTrue("One-breath request", one >= total * .90)
+        assertTrue("Two-part request", two >= total * .90)
+    }
+
+    @Test fun jarvisQuestionsFromTheSixBundledVoices() {
+        val (assets, keywords) = fixtures()
+        val speech = requireNotNull(System.getProperty("prism.speech.assets"))
+        val pieces = File("src/main/assets/voice/name-pieces.tsv").absolutePath
+        val questions = listOf("Can you hear me?", "What time is it?", "What am I looking at?", "What can you see?")
+        val negatives = listOf("Yes, I can hear you.", "The picture shows a table.", "What am I looking at?")
+        var heard = 0
+        var matched = 0
+        var activations = 0
+        var total = 0
+        fun simple(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
+        PrismSpeech(null, speech).use { synth ->
+            WakeEngine(null, assets, keywords, WakeName.JARVIS, pieces).use { engine ->
+                for (voice in PrismVoice.entries) {
+                    fun run(text: String): List<WakeEvent> {
+                        engine.arm()
+                        // Reproduce a first request after silence in an established connection.
+                        repeat(90) { assertNull(engine.feed(ShortArray(320))) }
+                        return feed(engine, at16k(synth.render(text, VoiceStyle(voice))))
+                    }
+                    for (question in questions) {
+                        total++
+                        val events = run("Hey Jarvis, " + question.replaceFirstChar { it.lowercase() })
+                        val q = events.filterIsInstance<WakeEvent.Question>().singleOrNull()
+                        if (WakeEvent.Detected in events) heard++
+                        if (q != null && !q.localOnly && simple(q.words) == simple(question)) matched++
+                        else println("Jarvis synthesis " + voice.title + " " + question + " got " + events)
+                    }
+                    for (negative in negatives) {
+                        val events = run(negative)
+                        if (events.any { it is WakeEvent.Question || it == WakeEvent.Prompt }) activations++
+                    }
+                }
+            }
+        }
+        println("Jarvis synthesis hits $heard/$total, exact $matched, false $activations/" +
+            negatives.size * PrismVoice.entries.size)
+        // Noise sampling varies across renders. The deterministic fixtures have stricter gates.
+        assertTrue(heard >= total * .75)
+        assertTrue(matched >= total * .65)
+        assertEquals(0, activations)
     }
 
     @Test fun localVoiceRoundTrips() {

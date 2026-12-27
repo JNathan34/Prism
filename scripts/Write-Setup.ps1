@@ -50,12 +50,16 @@ function Add-PrismSection([string]$Content, [string]$Heading, [string]$Before) {
     $Content.Insert($index, $Before)
 }
 
-$heroShots = (Get-PrismFigure 'active' 'Listening on the glasses') + (Get-PrismFigure 'permissions' 'Voice setup in one place')
-$monitor = (Get-PrismFigure 'armed-fixture' 'Listening for “Hey Meta”') + (Get-PrismFigure 'auto-standby' 'Disconnected, mic off')
+$heroShots = (Get-PrismFigure 'active' 'Ready for “Hey Jarvis”') + (Get-PrismFigure 'permissions' 'Voice setup in one place')
+$monitor = (Get-PrismFigure 'armed-fixture' 'Listening for the wake phrase') + (Get-PrismFigure 'auto-standby' 'Disconnected, mic off')
+$wake = (Get-PrismFigure 'wake' 'Choose a wake name') + (Get-PrismFigure 'auto-setup' 'Enable auto-listening')
+$camera = (Get-PrismFigure 'glasses' 'Glasses settings') + (Get-PrismFigure 'glasses-camera' 'Check camera access')
 $personal = (Get-PrismFigure 'customise' 'Choose a look') + (Get-PrismFigure 'buttons' 'Pick your four buttons')
-$body = Add-PrismSection $body 'choose-a-voice' ('<div class="shots">' + $monitor + '</div>')
+$body = Add-PrismSection $body 'listen-on-connect' ('<div class="shots">' + $wake + '</div>')
+$body = Add-PrismSection $body 'check-the-voice' ('<div class="shots">' + $monitor + '</div>')
+$body = Add-PrismSection $body 'choose-a-voice' ('<div class="shots">' + $camera + '</div>')
 $body = Add-PrismSection $body 'make-it-yours' ('<h3>Try the six voices</h3>' +
-    '<p>These previews were generated on a computer with the same voice model and settings as Prism. Each says “Hi, I&rsquo;m [name]. I&rsquo;m ready when you are. What shall we do today?” The Bluetooth call connection can change the sound.</p>' +
+    '<p>These previews were generated on a computer with the same voice model and settings as Prism. Each says “Hi, I&rsquo;m [name]. I&rsquo;m ready when you are. What shall we do today?” You can also try them with your glasses on in Prism.</p>' +
     '<div class="samples">' + ($samples -join '') + '</div>')
 $body = Add-PrismSection $body 'assistants-and-billing' ('<div class="shots">' + $personal + '</div>')
 
@@ -131,12 +135,12 @@ footer{border-top:1px solid var(--line);border-bottom:0;margin-top:2.5rem}
 <section class="hero">
 <div>
 <div class="kicker">RAY-BAN META &nbsp; · &nbsp; WAYFARER GEN 2</div>
-<h1>Put them on.<br>Say “Hey Meta”.</h1>
-<p>Prism listens through your glasses and answers with the assistant and voice you choose. Your phone’s assistant stays the same.</p>
+<h1>Put them on.<br>Say “Hey Jarvis”.</h1>
+<p>Your phone listens for your wake phrase. Your Wayfarers play replies over Bluetooth media. Your phone’s assistant stays the same.</p>
 <ol class="steps">
 <li>Install over your existing Prism or start fresh. Open <strong>Setup &amp; permissions</strong> and allow voice access.</li>
-<li>Select the glasses under <strong>Connected for calls</strong>. Connect ChatGPT or choose another assistant.</li>
-<li>Tap <strong>Enable auto-listening</strong> once. Keep the notification. Wait for the ready tone, then ask your first question.</li>
+<li>Select the glasses under <strong>Connected for media</strong>. Connect ChatGPT or choose another assistant.</li>
+<li>Tap <strong>Enable auto-listening</strong> once, including after upgrading from 0.4.0. Near your phone, say <strong>“Hey Jarvis, can you hear me?”</strong></li>
 </ol>
 <p class="note"><strong>Use Pause for privacy.</strong> The mic turns off on disconnection. Taking the glasses off may leave them connected. After a phone restart, tap <strong>Resume listening</strong> if prompted.</p>
 </div>
@@ -144,7 +148,7 @@ footer{border-top:1px solid var(--line);border-bottom:0;margin-top:2.5rem}
 </section>
 <article>
 <nav aria-label="Setup topics">
-<a href="#pair-the-glasses">Pair glasses</a><a href="#say-hey-meta-to-chatgpt">ChatGPT</a><a href="#listen-on-connect">Auto-start</a><a href="#choose-a-voice">Listen to voices</a><a href="#make-it-yours">Customise</a><a href="#assistants-and-billing">Assistants</a><a href="#whatsapp">WhatsApp</a><a href="#optional-direct-control">Camera</a>
+<a href="#pair-the-glasses">Pair glasses</a><a href="#say-hey-jarvis-to-chatgpt">ChatGPT</a><a href="#listen-on-connect">Auto-start</a><a href="#check-the-voice">Voice help</a><a href="#glasses-camera">Camera</a><a href="#choose-a-voice">Listen to voices</a><a href="#make-it-yours">Customise</a><a href="#assistants-and-billing">Assistants</a><a href="#whatsapp">WhatsApp</a><a href="#optional-direct-control">Direct control</a>
 </nav>
 __BODY__
 </article>
