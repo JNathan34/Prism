@@ -6,9 +6,9 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.Service
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.ComponentName
@@ -24,7 +24,9 @@ import android.speech.tts.Voice
 import androidx.test.core.app.ApplicationProvider
 import com.macedonga.visor.VisorApp
 import com.macedonga.visor.core.assistant.Provider
+import com.macedonga.visor.core.assistant.QuickVoice
 import com.macedonga.visor.core.assistant.VoicePlan
+import com.macedonga.visor.core.assistant.VoiceTransport
 import com.macedonga.visor.core.assistant.service
 import java.time.Duration
 import java.util.Locale
@@ -757,7 +759,14 @@ class AutoServiceTest {
         } finally { host.destroy() }
     }
 
-    @Test fun oneFreshPhotoIsIsolatedFromVoiceHistoryAndCancelledWhenGlassesLeave() {
+    @Test fun oneFreshPhotoIsIsolatedFromVoiceHistoryAndCancelledWhenGlassesLeave() =
+        visualTurn(Provider.CHATGPT)
+
+    @Test fun geminiHandsFreeUsesTheSameFreshPhotoIsolationAndCancellationAsChatGpt() =
+        visualTurn(Provider.GEMINI)
+
+    private fun visualTurn(provider: Provider) {
+        val google = provider == Provider.GEMINI
         val host = Robolectric.buildService(TalkService::class.java).create()
         val service = host.get()
         val talk = service.controller
@@ -777,20 +786,38 @@ class AutoServiceTest {
         var listens = 0
         var captures = 0
         lateinit var heard: (WakeEvent) -> Unit
-        val plan = VoicePlan { body, checkTurn, emit ->
-            checkTurn()
+        suspend fun record(body: org.json.JSONObject) {
             requests.add(body)
             if (stall.getAndSet(false)) {
                 try { awaitCancellation() }
                 finally { cancelledRequest.set(true) }
             }
+        }
+        val plan = VoicePlan { body, checkTurn, emit ->
+            assertFalse(google)
+            checkTurn()
+            record(body)
             if (body.getJSONArray("input").getJSONObject(0).optJSONArray("content") != null) {
                 emit("There is a blue ")
                 emit("bicycle.")
             } else emit("A spoken reply.")
             org.json.JSONObject()
         }
-        val lens = GlassesLens { choice, allowed ->
+        val transport = VoiceTransport { url, _, body, read ->
+            assertTrue(google)
+            assertEquals("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", url)
+            val packet = org.json.JSONObject(body.decodeToString())
+            record(packet)
+            val content = packet.getJSONArray("messages")
+            val photo = content.getJSONObject(content.length() - 1).optJSONArray("content") != null
+            val parts = if (photo) listOf("There is a blue ", "bicycle.") else listOf("A spoken reply.")
+            val response = ArrayDeque(parts.map { part ->
+                """data: {"choices":[{"delta":{"content":"$part"}}]}"""
+            } + "data: [DONE]")
+            read(200) { response.removeFirstOrNull() }
+        }
+        val lens = GlassesLens { choice, recipient, allowed ->
+            assertEquals(if (google) PhotoRecipient.GEMINI else PhotoRecipient.CHATGPT, recipient)
             captures++
             assertEquals(target.address, choice.identity)
             assertTrue(allowed())
@@ -818,6 +845,7 @@ class AutoServiceTest {
         service.newSession = { choice, live ->
             TalkSession(service, talk, service.config, plan, service.messages, choice, live,
                 { announced.add(talk.state.value.phase) }, { failures.add(it) }, { failures.add(it) }, lens = lens,
+                answers = QuickVoice(service.config, plan, transport),
                 openAudio = {
                     object : SessionAudio {
                         override val attributes = speechAudio
@@ -851,8 +879,11 @@ class AutoServiceTest {
                 })
         }
         try {
-            service.config.useAssistant(Provider.CHATGPT)
-            service.config.update { it.copy(chatGpt = "fixture@example.invalid", model = "test", vision = true) }
+            service.config.useAssistant(provider)
+            service.config.update {
+                if (google) it.copy(apiKey = "local-fixture", model = "", vision = true)
+                else it.copy(chatGpt = "fixture@example.invalid", model = "test", vision = true)
+            }
             service.config.answer(service.config.config.value.service, true)
             shadowOf(service.getSystemService(AudioManager::class.java)).setOutputDevices(listOf(route()))
             val grant = requireNotNull(auto.enable(target))
@@ -874,26 +905,26 @@ class AutoServiceTest {
             assertTrue(frames.single().all { it == 0.toByte() })
             val request = requests[1]
             assertTrue(request.getBoolean("stream"))
-            assertFalse(request.getBoolean("store"))
+            if (!google) assertFalse(request.getBoolean("store"))
             assertFalse(request.has("tools"))
             assertFalse("No conversation history in the photo request", request.toString().contains("Saturn"))
-            val input = request.getJSONArray("input")
-            assertEquals(1, input.length())
-            val line = input.getJSONObject(0)
+            val input = request.getJSONArray(if (google) "messages" else "input")
+            assertEquals(if (google) 2 else 1, input.length())
+            val line = input.getJSONObject(input.length() - 1)
             assertEquals("user", line.getString("role"))
             val parts = line.getJSONArray("content")
             assertEquals(2, parts.length())
-            assertEquals("input_text", parts.getJSONObject(0).getString("type"))
+            assertEquals(if (google) "text" else "input_text", parts.getJSONObject(0).getString("type"))
             assertEquals(visual, parts.getJSONObject(0).getString("text"))
             val image = parts.getJSONObject(1)
-            assertEquals("input_image", image.getString("type"))
+            assertEquals(if (google) "image_url" else "input_image", image.getString("type"))
             assertEquals("data:image/jpeg;base64," + java.util.Base64.getEncoder().encodeToString(source),
-                image.getString("image_url"))
+                if (google) image.getJSONObject("image_url").getString("url") else image.getString("image_url"))
             assertEquals("There is a blue bicycle.", clips.last())
             ask("And its rings?")
             val next = requests.last().toString()
             assertTrue(next.contains("Saturn"))
-            assertFalse(next.contains("bicycle") || next.contains("input_image") || next.contains(visual))
+            assertFalse(next.contains("bicycle") || next.contains("input_image") || next.contains("image_url") || next.contains(visual))
             access = false
             ask(visual)
             assertEquals(CAMERA_INTERRUPTED, talk.state.value.answer)

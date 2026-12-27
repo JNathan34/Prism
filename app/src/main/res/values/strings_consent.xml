@@ -3,7 +3,7 @@
     <string name="ai_consent_title">Send questions to %1$s?</string>
     <string name="ai_consent_text">Hands-free sends %1$s text after the wake phrase. Other features share data when you use them.</string>
     <string name="ai_consent_words">Your question, reply instructions and recent context. Live shares audio.</string>
-    <string name="ai_consent_photo">A photo for a visual question in direct control</string>
+    <string name="ai_consent_photo">A glasses photo for a visual question when you enable camera access</string>
     <string name="ai_consent_memory">Saved memories when enabled</string>
     <string name="ai_consent_tools">Results from tools you enable, such as location, contacts, events or messages</string>
     <string name="ai_consent_terms">%1$s handles this under its own terms. Questions stay on this device until you allow sharing.</string>

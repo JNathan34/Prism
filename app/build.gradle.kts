@@ -12,8 +12,8 @@ android {
     defaultConfig {
         applicationId = "uk.plexpoint.prism"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
         // Prism has a different signing key and must never suggest an upstream APK.
         buildConfigField("boolean", "TAGGED", "false")
     }

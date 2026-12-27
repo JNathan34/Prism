@@ -12,7 +12,6 @@ import com.macedonga.visor.core.assistant.VoicePlan
 import com.macedonga.visor.core.assistant.Exchange
 import com.macedonga.visor.core.assistant.GlassesEars
 import com.macedonga.visor.core.assistant.QuickVoice
-import com.macedonga.visor.core.assistant.Provider
 import com.macedonga.visor.core.assistant.VisualQuestion
 import com.macedonga.visor.core.assistant.liveService
 import com.macedonga.visor.core.assistant.service
@@ -49,7 +48,7 @@ internal class TalkSession(
     private val context: Context,
     private val controller: TalkController,
     private val config: AssistantConfigStore,
-    private val plan: VoicePlan,
+    plan: VoicePlan,
     private val messages: WhatsAppOutbox,
     override val source: AudioChoice,
     private val useLive: Boolean,
@@ -67,6 +66,7 @@ internal class TalkSession(
         { owner, device, started, done, failed ->
             NeuralSpeaker(owner, context, device.attributes, device::outputValid, started, done, failed, playback = device.playback)
         },
+    private val answers: QuickVoice = QuickVoice(config, plan),
 ) : AudioSession {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val screen get() = controller.current
@@ -450,11 +450,11 @@ internal class TalkSession(
                     photoTurn = true
                     val selected = config.config.value
                     if (!source.bluetooth || lens == null) throw CameraProblem(CAMERA_SETUP)
-                    if (selected.provider != Provider.CHATGPT)
-                        throw CameraProblem("Switch to ChatGPT in Prism to ask about your glasses view.")
+                    val recipient = PhotoRecipient.forAssistant(selected.provider)
+                        ?: throw CameraProblem("Choose Gemini or ChatGPT in Prism to ask about your view.")
                     if (!selected.vision) throw CameraProblem("Enable visual questions in Prism’s glasses camera settings.")
                     if (!selected.enabled || !selected.readyForVoice || !config.allows(selected.service))
-                        throw CameraProblem("Sign in to ChatGPT and allow sharing in Prism first.")
+                        throw CameraProblem("Connect " + selected.provider.label + " and allow sharing in Prism first.")
                     fun active(): Boolean {
                         val state = screen.value
                         return id == turn && !closing && state.active && !state.muted && !state.waiting &&
@@ -465,16 +465,16 @@ internal class TalkSession(
                     screen.update { it.copy(phase = VoicePhase.LOOKING) }
                     updateNotification()
                     try {
-                        val frame = lens.take(source, ::active)
+                        val frame = lens.take(source, recipient, ::active)
                         try {
                             if (!active() || !frame.allowed()) throw CameraProblem(CAMERA_INTERRUPTED)
                             screen.update { it.copy(phase = VoicePhase.THINKING) }
                             updateNotification()
                             startRequest()
-                            QuickVoice(config, plan).describe(question, frame.jpeg, { active() && frame.allowed() }) { part ->
-                                scope.launch { if (active()) chunk(part, false) }
+                            answers.describe(question, frame.jpeg, { active() && frame.allowed() }) { part ->
+                                scope.launch { if (active() && frame.allowed()) chunk(part, false) }
                             }
-                            if (!active()) throw CameraProblem(CAMERA_INTERRUPTED)
+                            if (!active() || !frame.allowed()) throw CameraProblem(CAMERA_INTERRUPTED)
                             chunk("", true)
                         } finally {
                             frame.jpeg.fill(0)
@@ -484,7 +484,7 @@ internal class TalkSession(
                     }
                 } else {
                     startRequest()
-                    val result = QuickVoice(config, plan).answer(question, recent.toList()) { part ->
+                    val result = answers.answer(question, recent.toList()) { part ->
                         scope.launch { chunk(part, false) }
                     }
                     if (id != turn) return@launch

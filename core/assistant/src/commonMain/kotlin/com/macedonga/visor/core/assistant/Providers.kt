@@ -51,6 +51,7 @@ enum class Provider(
     // Gemini's billing is set per project, from the key's page.
     GEMINI(
         "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "https://aistudio.google.com/apikey", WebSearch.GEMINI,
+        defaultModel = "gemini-3.5-flash-lite",
         billing = "https://aistudio.google.com/apikey", limits = "https://aistudio.google.com/rate-limit",
         liveDefaultModel = "gemini-3.8-live",
         knownLiveModels = listOf("gemini-3.8-live", "gemini-3.8-live-extended-thinking"),

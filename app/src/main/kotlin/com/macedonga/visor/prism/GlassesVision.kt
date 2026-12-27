@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.macedonga.visor.prism
+import com.macedonga.visor.core.assistant.Provider
 
 import android.content.Context
 import androidx.core.content.edit
@@ -51,11 +52,29 @@ internal const val NO_PHOTO = "I didn’t get a photo from the glasses. Please t
 internal class CameraProblem(val spoken: String) : Exception()
 internal class CameraFrame(val jpeg: ByteArray, val allowed: () -> Boolean)
 internal fun interface GlassesLens {
-    suspend fun take(source: AudioChoice, active: () -> Boolean): CameraFrame
+    suspend fun take(source: AudioChoice, recipient: PhotoRecipient, active: () -> Boolean): CameraFrame
 }
 
 internal enum class CameraAccess { OFFLINE, DENIED, GRANTED, UNAVAILABLE }
-internal data class CameraLink(val address: String, val identifier: String, val name: String)
+/** Pairing a camera for one destination never signs up the user to send pictures to another. */
+internal enum class PhotoRecipient(val label: String) {
+    CHATGPT("ChatGPT"), GEMINI("Gemini"), PREVIEW("Preview only");
+
+    companion object {
+        fun forAssistant(provider: Provider): PhotoRecipient? = when (provider) {
+            Provider.CHATGPT -> CHATGPT
+            Provider.GEMINI -> GEMINI
+            else -> null
+        }
+    }
+
+    fun allowedIn(route: Route): Boolean =
+        if (this == PREVIEW) route == Route.PHONE_GEMINI else route == Route.COMPANION
+}
+
+internal data class CameraLink(
+    val address: String, val identifier: String, val name: String, val recipient: PhotoRecipient,
+)
 internal data class CameraDevice(val id: String, val name: String, val connected: Boolean)
 
 /** No pairing by name. The wearer explicitly links an authorized DAT device to a saved media device. */
@@ -88,7 +107,10 @@ class GlassesVision @Inject constructor(
     private fun read(): CameraLink? {
         val mac = headsetIdentity(prefs.getString("device", null)) ?: return null
         val id = prefs.getString("camera", null)?.takeIf { it.isNotBlank() } ?: return null
-        return CameraLink(mac, id, prefs.getString("cameraName", null).orEmpty())
+        // The 0.5 consent screen approved ChatGPT only. Unknown newer values fail closed.
+        val saved = prefs.getString("recipient", null) ?: PhotoRecipient.CHATGPT.name
+        val recipient = PhotoRecipient.entries.firstOrNull { it.name == saved } ?: return null
+        return CameraLink(mac, id, prefs.getString("cameraName", null).orEmpty(), recipient)
     }
 
     internal fun devices(): List<CameraDevice> = Wearables.devices.value.map { key ->
@@ -108,15 +130,17 @@ class GlassesVision @Inject constructor(
         }
     }
 
-    internal suspend fun approve(pair: SavedHeadset, selected: CameraDevice): Boolean {
+    internal suspend fun approve(pair: SavedHeadset, selected: CameraDevice, recipient: PhotoRecipient): Boolean {
         if (!initialize() || access() != CameraAccess.GRANTED || Wearables.registrationState.value != RegistrationState.REGISTERED ||
             selected !in devices() || !selected.connected || pair != headset.target.value ||
-            pair.audio(audioChoices(context)) == null || context.directGlasses()) return false
-        val link = CameraLink(pair.address, selected.id, selected.name)
+            pair.audio(audioChoices(context)) == null || !recipient.allowedIn(savedRoute(context))) return false
+        val link = CameraLink(pair.address, selected.id, selected.name, recipient)
+        PhotoShare.clear()
         prefs.edit {
             putString("device", link.address)
             putString("camera", link.identifier)
             putString("cameraName", link.name)
+            putString("recipient", recipient.name)
         }
         current.value = link
         return true
@@ -131,14 +155,16 @@ class GlassesVision @Inject constructor(
         it.address == pair?.address && it == read()
     }
 
-    internal val lens = GlassesLens { source, active ->
+    internal val lens = GlassesLens { source, recipient, active ->
         val link = approvedFor(headset.target.value) ?: throw CameraProblem(CAMERA_SETUP)
         if (!source.bluetooth || source.identity != link.address) throw CameraProblem(CAMERA_SETUP)
+        if (recipient != link.recipient) throw CameraProblem(
+            "Allow camera access for " + recipient.label + " under Glasses camera in Prism.")
         if (!lock.tryLock()) throw CameraProblem("The glasses camera is busy. Please ask again.")
         try {
             fun allowed() = active() && current.value === link && read() == link &&
                 headset.target.value?.address == link.address &&
-                savedRoute(context) == Route.COMPANION && source in audioChoices(context)
+                recipient.allowedIn(savedRoute(context)) && source in audioChoices(context)
             if (!allowed()) throw CameraProblem(CAMERA_INTERRUPTED)
             if (!initialize()) throw CameraProblem(CAMERA_OFFLINE)
             val device = DeviceIdentifier(link.identifier)
@@ -194,7 +220,10 @@ class GlassesVision @Inject constructor(
 
     internal companion object {
         private const val BOOK = "prism_glasses_camera"
-        fun clear(app: Context) = app.getSharedPreferences(BOOK, Context.MODE_PRIVATE).edit { clear() }
+        fun clear(app: Context) {
+            PhotoShare.clear()
+            app.getSharedPreferences(BOOK, Context.MODE_PRIVATE).edit { clear() }
+        }
     }
 }
 

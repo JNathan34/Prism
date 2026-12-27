@@ -78,7 +78,7 @@ internal fun spokenFailure(error: Exception, provider: Provider, photo: Boolean 
         refused?.why == Refusal.LIMIT || refused?.code == 429 -> "You’ve reached the $label usage limit. Try again later."
         refused?.why == Refusal.KEY || refused?.code in setOf(401, 403) -> signIn
         refused?.why == Refusal.MODEL || refused?.code in setOf(400, 404, 422) ->
-            if (photo) "ChatGPT couldn’t use that photo. Choose a model with image support in Prism."
+            if (photo) "$label couldn’t use that photo. Choose a model with image support in Prism."
             else "Check the model selected for $label in Prism."
         refused != null && refused.code >= 500 -> "$label is temporarily unavailable. Please try again."
         error.message?.startsWith("Use HTTPS") == true -> "Use a secure HTTPS connection for this assistant in Prism."
@@ -86,7 +86,7 @@ internal fun spokenFailure(error: Exception, provider: Provider, photo: Boolean 
         provider == Provider.CHATGPT && error.message in setOf("ChatGPT did not accept the renewed session",
             "not signed in to ChatGPT", "ChatGPT plan access not granted", "ChatGPT session changed",
             "Your ChatGPT sign-in expired. Sign in again under Assistant account.") -> signIn
-        photo -> "I couldn’t get a description from ChatGPT. Please ask again for a new photo."
+        photo -> "I couldn’t get a description from $label. Please ask again for a new photo."
         else -> "I couldn’t get an answer from $label. Check your connection and assistant settings."
     }
 }

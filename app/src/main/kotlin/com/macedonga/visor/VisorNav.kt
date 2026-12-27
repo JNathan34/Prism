@@ -92,12 +92,15 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
         key == HearingTestKey || key == WakeWordKey || key is OnboardingKey
     val open: (NavKey) -> Unit = { key ->
         val next = when {
+            prism.mode.route.value == Route.PHONE_GEMINI &&
+                (key == VoiceKey || key == HandsFreeKey || key == AccountKey || key == MetaAiKey ||
+                    key == WakeKey || key == SoundKey) -> GeminiKey
             key == LiveKey && !context.directGlasses() -> DevicesKey
             key is OnboardingKey && !canEnroll -> TransferKey
             key is OnboardingKey && !context.directGlasses() -> DevicesKey
             else -> key
         }
-        if ((next == PhoneAccessKey || next == PrismKey || next == ProvidersKey) && next in backStack) {
+        if ((next == PhoneAccessKey || next == PrismKey || next == ProvidersKey || next == GeminiKey) && next in backStack) {
             while (backStack.size > 1 && backStack.lastOrNull() != next) {
                 if (backStack.removeLastOrNull() == AccountKey) prism.accountClosed()
             }
@@ -161,6 +164,7 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
                     entry<PrismKey> { PrismRoute(prism, open) }
                     entry<DevicesKey> { DevicesPage(prism, open, back) }
                     entry<BluetoothKey> { BluetoothPage(prism, open, back) }
+                    entry<GeminiKey> { GeminiPage(prism, open, back) }
                     entry<VisionKey> { VisionPage(prism, open, back) }
                     entry<WakeKey> { WakePage(prism, open, back) }
                     entry<HandsFreeKey> { HandsFreePage(prism, open, back) }
@@ -169,6 +173,8 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
                     entry<AccountKey> { AccountPage(prism, open, back) }
                     entry<VoiceKey> { VoicePage(prism, open, back) }
                     entry<MessagesKey> { MessagesPage(prism, open, back) }
+                    entry<MoreKey> { MorePage(prism, open, back) }
+                    entry<ControllerKey> { ControllerPage(prism, open, back) }
                     entry<OptionsKey> { OptionsPage(prism, open, back) }
                     entry<CreditsKey> { CreditsPage(open, back) }
                     entry<NoticesKey> { NoticesPage(back) }

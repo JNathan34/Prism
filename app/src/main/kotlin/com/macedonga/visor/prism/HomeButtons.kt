@@ -37,6 +37,7 @@ internal enum class HomeButton(val title: String, val icon: ImageVector?) {
     WHATSAPP("WhatsApp", null),
     CHATS("Chats", PrismGlyphs.Messages),
     TALK("Talk", Icons.Mic),
+    CAMERA("Camera", Icons.Camera),
     ASSISTANTS("Assistants", Icons.Apps),
     VOICE("Voice", Icons.Speaker),
     SETUP("Setup", Icons.Shield);
@@ -47,6 +48,7 @@ internal enum class HomeButton(val title: String, val icon: ImageVector?) {
         WHATSAPP -> MessagesKey
         CHATS -> MetaAiKey
         TALK -> VoiceKey
+        CAMERA -> VisionKey
         ASSISTANTS -> ProvidersKey
         VOICE -> SoundKey
         SETUP -> PhoneAccessKey

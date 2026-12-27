@@ -50,7 +50,6 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
     var allowed by remember { mutableStateOf(false) }
     var microphone by remember { mutableStateOf(false) }
     var notifications by remember { mutableStateOf(false) }
-    var manual by rememberSaveable { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     var pendingAuto by remember { mutableStateOf(false) }
     val automatic = remember(context) { AutoListen(context) }
@@ -98,7 +97,7 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
         AssistantStandby(view, voice, draft?.destination == Destination.APP, back, open)
         return
     }
-    Page("Hands-free", back) {
+    Page("Timed listening", back) {
         if (voice.active) {
             Action("Return to active session", icon = Icons.Voice) { open(VoiceKey) }
             Note("End this session to change your device or listening time.")
@@ -106,47 +105,32 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
         }
         Text("“${LocalStyle.current.phrase}”", style = Visor.type.title, color = White, fontSize = 32.sp,
             letterSpacing = (-1).sp, fontWeight = FontWeight.SemiBold)
-        Note("Speak near your phone. Ask in one breath, or pause for the tone. Replies play through the glasses.")
+        Note("Speak near your phone. Listening ends when your glasses disconnect or the timer runs out.")
+        Durations(duration) { duration = it }
         Group {
-            Detail(Icons.Glasses, selected?.name ?: headset?.name ?: "Choose glasses",
+            Detail(Icons.Glasses, selected?.name ?: headset?.name ?: "Glasses",
                 when {
                     selected != null && useOnce -> "Connected · Only for this session"
                     selected != null -> "Connected for media"
                     autoTarget != null -> "Saved · Waiting for media audio"
-                    else -> "Pair or use a connected headset"
+                    else -> "No glasses selected"
                 }, tint = if (selected != null) Mint else Ice) { open(BluetoothKey) }
             Rule()
-            Detail(Icons.Voice, provider.label, if (authorised) assistant.answerModel else "Connect your assistant",
-                leading = { ProviderSymbol(provider, 26.dp) }) {
-                if (authorised) open(ProvidersKey)
-                else { view.mode.selectProvider(provider); open(AccountKey) }
-            }
-            Rule()
-            Detail(Icons.Ear, "Wake phrase", LocalStyle.current.phrase) { open(WakeKey) }
-            Rule()
-            Detail(Icons.Speaker, "Voice and speed", "Preview and choose your voice") { open(SoundKey) }
+            MenuRow(Icons.Voice, "Assistant", if (authorised) provider.label else "Choose") { open(ProvidersKey) }
         }
         if (note.isNotBlank()) Note(note, color = Ice)
         if (voice.phase == VoicePhase.ENDED && voice.message.isNotEmpty()) Note(voice.message, color = Ice)
-        when {
-            route == Route.DIRECT -> {
-                Action("Use Bluetooth instead", icon = Icons.Plug) {
-                    if (view.mode.switch(Route.COMPANION)) open(PhoneAccessKey)
-                }
-                return@Page
+        if (route == Route.DIRECT) {
+            Action("Use Bluetooth instead", icon = Icons.Plug) {
+                if (view.mode.switch(Route.COMPANION)) open(PhoneAccessKey)
             }
-            useOnce -> Note("Listen on connect needs a saved Bluetooth address. This device can only start manually.")
-            else -> {
-                Text("Listen on connect", style = Visor.type.heading, color = White)
-                Note("Set up once. The phone mic turns on with the saved pair and off when it disconnects. The notification lets you pause at any time.")
-                Action(if (pendingAuto) "Review auto-listening" else "Set up auto-listening", icon = Icons.Bolt) { open(PhoneAccessKey) }
-                if (pendingAuto) Detail(Icons.Close, "Turn off auto-listening") { automatic.clear(); refresh() }
-            }
+            return@Page
         }
+        if (useOnce) Note("Android hides this device’s address. Select it again for your next session.")
         // Some Bluetooth stacks redact addresses. Such a port is always a manual, one-session choice.
         val unnamed = devices.filter { it.identity == null }
         if (unnamed.isNotEmpty() && temporary == null) {
-            Note("Android is hiding the Bluetooth address. Select your device for this session.")
+            Note("Choose a device for this session.")
             Group {
                 unnamed.forEach { device ->
                     Detail(Icons.Ear, device.name, "Use once · Audio port " + device.id) {
@@ -156,43 +140,41 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
                 }
             }
         }
-        if (selected != null) {
-            Group {
-                Detail(Icons.Pulse, "Test “${LocalStyle.current.phrase}” offline",
-                    "Check the mic and hear a reply for one minute. No sign-in or messages.") {
-                    refresh()
-                    if (!microphone || !notifications) askForVoice()
-                    else if (selected in devices) view.talk.start(selected, live = false, wake = WakeDuration.TEST)
+        when {
+            selected == null -> Action("Choose glasses", icon = Icons.Glasses) { open(BluetoothKey) }
+            !authorised -> Action("Choose an assistant", icon = Icons.Plug) { open(ProvidersKey) }
+            !microphone || !notifications -> Action("Setup & permissions", icon = Icons.Mic, onClick = ::askForVoice)
+            else -> {
+                Note("Prism sends your question as text to " + provider.label + "." +
+                    if (PhotoRecipient.forAssistant(provider) != null && assistant.vision)
+                        " If you link the camera, visual questions can include one photo." else "")
+                Action("Start listening", icon = Icons.Voice) {
+                    if (prepare()) view.talk.start(selected, live = false, wake = duration)
                 }
+            }
+        }
+        if (selected != null) Group {
+            Detail(Icons.Pulse, "Test “" + LocalStyle.current.phrase + "” offline",
+                "One minute, without an account.") {
+                refresh()
+                if (!microphone || !notifications) askForVoice()
+                else if (selected in devices) view.talk.start(selected, live = false, wake = WakeDuration.TEST)
+            }
+            if (selected.identity != null && authorised && microphone && notifications) {
                 Rule()
-                Detail(Icons.Voice, "Try a conversation", "Talk without a wake phrase or use Live audio.") { open(VoiceKey) }
-            }
-        }
-        if (!useOnce) Detail(Icons.Timer, "One-time session", "Choose a time limit or add a Quick Settings tile.") { manual = !manual }
-        if (manual || useOnce) {
-            Durations(duration) { duration = it }
-            Note("English speech recognition runs locally. Questions are sent as text to " +
-                provider.label + ". An approved camera can share one photo with ChatGPT for a visual question. Disconnecting stops the mic.")
-            when {
-                selected == null -> Action("Choose glasses", icon = Icons.Glasses) { open(BluetoothKey) }
-                !authorised -> Action("Set up " + provider.label, icon = Icons.Plug) {
-                    view.mode.selectProvider(provider)
-                    open(AccountKey)
-                }
-                !microphone || !notifications -> Action("Setup & permissions", icon = Icons.Mic, onClick = ::askForVoice)
-                else -> {
-                    Action("Start listening", icon = Icons.Voice) {
-                        if (prepare()) view.talk.start(selected, live = false, wake = duration)
-                    }
-                    if (selected.identity != null) Detail(Icons.Bolt, "Start from Quick Settings",
-                        "Start a one-time session after unlocking. Tap the tile again to stop.") {
-                        if (prepare()) addTalkTile(context, selected, duration)
-                    }
+                Detail(Icons.Bolt, "Start from Quick Settings", "Add a tile to start or stop listening.") {
+                    if (prepare()) addTalkTile(context, selected, duration)
                 }
             }
         }
-        Detail(Icons.Info, "Voice model terms", "Using these voices means accepting the model’s use restrictions.") { open(VoiceTermsKey) }
-        Note("Pick “Hey Jarvis” to leave the original “Hey Meta” available to the glasses.")
+        if (!useOnce) Group {
+            Detail(Icons.Ear, if (pendingAuto) "Review auto-listening" else "Set up auto-listening",
+                "Start whenever your glasses connect.") { open(PhoneAccessKey) }
+            if (pendingAuto) {
+                Rule()
+                Detail(Icons.Close, "Turn off auto-listening") { automatic.clear(); refresh() }
+            }
+        }
     }
 }
 

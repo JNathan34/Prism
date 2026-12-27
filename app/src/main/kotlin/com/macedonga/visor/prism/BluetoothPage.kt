@@ -2,7 +2,6 @@
 package com.macedonga.visor.prism
 
 import com.macedonga.visor.PhoneAccessKey
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -10,12 +9,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
-import com.macedonga.visor.R
 import com.macedonga.visor.core.design.Visor
 import com.macedonga.visor.settings.Need
 import com.macedonga.visor.setup.BondFailed
@@ -31,6 +28,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal fun BluetoothPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
     val saved by view.headset.target.collectAsStateWithLifecycle()
+    val route by view.mode.route.collectAsStateWithLifecycle()
     val voice by view.talk.state.collectAsStateWithLifecycle()
     val nearby = view.nearby
     val scope = rememberCoroutineScope()
@@ -109,8 +107,7 @@ internal fun BluetoothPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
     val ready = saved?.audio(audio)
     val candidates = pairingCandidates(seen, bonded, audio, saved)
     Page("Pair glasses", back) {
-        Image(painterResource(R.drawable.prism_wayfarer), "Ray-Ban Meta Wayfarer",
-            Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(.73f).heightIn(max = 136.dp))
+        Wayfarers(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 295.dp).fillMaxWidth(), true, "Ray-Ban Meta Wayfarer")
         if (voice.active) {
             Action("Return to active session", icon = Icons.Voice) { open(VoiceKey) }
             Note("End your voice session before changing the Bluetooth device.")
@@ -122,6 +119,16 @@ internal fun BluetoothPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
             return@Page
         }
         if (status.isNotEmpty()) Note(status, color = Ice)
+        if (!allowed) {
+            Note("Allow Nearby devices in Prism to find your glasses.")
+            Action("Setup & permissions", icon = Icons.Shield) { open(PhoneAccessKey) }
+            return@Page
+        }
+        if (!on) {
+            Note("Bluetooth is off on this phone.")
+            Action("Turn on Bluetooth", icon = PrismGlyphs.Bluetooth) { context.openBluetooth() }
+            return@Page
+        }
         val current = saved
         if (current != null) {
             Group {
@@ -131,7 +138,7 @@ internal fun BluetoothPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
             }
             if (ready != null) {
                 Action("Continue setup", icon = Icons.Voice) { open(PhoneAccessKey) }
-            } else if (on) {
+            } else {
                 Note("Turn on Media audio for the glasses in Bluetooth settings. If Samsung lists a different audio connection, select it below.")
                 Action("Bluetooth settings", icon = Icons.Settings) { context.openBluetooth() }
             }
@@ -147,57 +154,53 @@ internal fun BluetoothPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
                         if (device in audioChoices(context)) {
                             scanning = false
                             status = ""
-                            view.chooseAudio(device)
-                            open(if (device.identity == null) HandsFreeKey else PhoneAccessKey)
+                            if (device.identity == null && route == Route.PHONE_GEMINI) {
+                                status = "Your phone can play Gemini here. Android hides this device’s address, so Prism can’t remember it. Select its paired Bluetooth entry below if available."
+                            } else {
+                                view.chooseAudio(device)
+                                open(if (device.identity == null) HandsFreeKey else PhoneAccessKey)
+                            }
                         } else refresh()
                     }
                 }
             }
         }
-        if (ready == null && (current == null || connected.isEmpty())) {
+        if (current == null && connected.isEmpty() && candidates.isEmpty()) {
             Text("Find your Wayfarers", style = Visor.type.heading, color = White)
-            Note("Already paired with your phone? Turn the glasses on and select them here.")
-            Note("For a new pair, put the glasses in the open case. Hold the button on the back for about 5 seconds, until the light flashes blue.")
+            Note("Already paired? Turn them on and select them here. For a new pair, hold the button on the open case until it flashes blue.")
         }
-        when {
-            !allowed -> {
-                Action("Setup & permissions", icon = Icons.Shield) { open(PhoneAccessKey) }
-                Note("Prism needs Bluetooth access to find and pair your glasses. The microphone stays off during setup.")
-            }
-            !on -> Action("Turn on Bluetooth", icon = Icons.Plug) { context.openBluetooth() }
-            else -> {
-                if (scanning) {
-                    Group { Detail(Icons.Pulse, "Looking for glasses…", "Stop search",
-                        trailing = { CircularProgressIndicator(Modifier.size(21.dp), color = Ice, strokeWidth = 2.dp) }) {
-                        scanning = false
-                    } }
-                } else {
-                    Action(if (current != null) "Find another pair" else "Search nearby",
-                        icon = Icons.Refresh, primary = current == null && connected.isEmpty()) { scanning = true }
-                }
-                if (candidates.isNotEmpty()) {
-                    Group {
-                        candidates.forEachIndexed { i, item ->
-                            if (i > 0) Rule()
-                            val label = when {
-                                item.bonded -> "Already paired · Select"
-                                item.pairing -> "In pairing mode · Pair"
-                                else -> "Tap to pair"
-                            }
-                            Detail(Icons.Glasses, item.name, label + "  ·  " + item.address.takeLast(5),
-                                tint = if (item.pairing) Mint else Ice) { pair(item) }
-                        }
+        if (scanning) {
+            Group { Detail(Icons.Pulse, "Looking for glasses…", "Stop search",
+                trailing = { CircularProgressIndicator(Modifier.size(21.dp), color = Ice, strokeWidth = 2.dp) }) {
+                scanning = false
+            } }
+        } else {
+            Action(if (current != null) "Find another pair" else "Search nearby",
+                icon = Icons.Refresh, primary = current == null && connected.isEmpty()) { scanning = true }
+        }
+        if (candidates.isNotEmpty()) {
+            Group {
+                candidates.forEachIndexed { i, item ->
+                    if (i > 0) Rule()
+                    val label = when {
+                        item.bonded -> "Already paired · Select"
+                        item.pairing -> "In pairing mode · Pair"
+                        else -> "Tap to pair"
                     }
-                }
-                if (current == null) Detail(Icons.Settings, "Bluetooth settings", "Check Media audio if your glasses don’t appear.") {
-                    context.openBluetooth()
+                    Detail(Icons.Glasses, item.name, label + "  ·  " + item.address.takeLast(5),
+                        tint = if (item.pairing) Mint else Ice) { pair(item) }
                 }
             }
+        }
+        if (current == null) Detail(Icons.Settings, "Bluetooth settings", "Check Media audio if your glasses don’t appear.") {
+            context.openBluetooth()
         }
         if (current != null) Detail(Icons.Close, "Forget in Prism", "Keep the Bluetooth pairing on your phone.") {
             status = ""
             view.headset.forget()
         }
-        Note("Prism uses Bluetooth media for replies. New glasses may need initial activation by Meta before they appear here.")
+        if (status.isNotEmpty() && current == null && audio.isEmpty()) {
+            Note("New glasses may need initial activation by Meta before pairing.")
+        }
     }
 }

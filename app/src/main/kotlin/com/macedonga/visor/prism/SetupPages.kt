@@ -1,34 +1,31 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.macedonga.visor.prism
 
-import com.macedonga.visor.PhoneAccessKey
 import android.content.Intent
 import android.net.Uri
 import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.macedonga.visor.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import com.macedonga.visor.*
+import com.macedonga.visor.PhoneAccessKey
 import com.macedonga.visor.connection.GlassesService
 import com.macedonga.visor.core.assistant.*
 import com.macedonga.visor.core.design.Visor
@@ -37,6 +34,7 @@ import com.macedonga.visor.settings.AiConsentSheet
 import com.macedonga.visor.settings.Need
 import com.macedonga.visor.ui.VisorIcons as Icons
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 private class PrivacyUse(val wasSecure: Boolean, var users: Int = 0)
 private val protectedWindows = java.util.WeakHashMap<android.view.Window, PrivacyUse>()
@@ -81,7 +79,7 @@ internal val assistantOptions = listOf(Provider.CHATGPT, Provider.META, Provider
 
 internal fun method(provider: Provider): String = when (provider) {
     Provider.CHATGPT -> "ChatGPT sign-in · eligible plan usage"
-    Provider.GEMINI -> "Google AI Studio key · Live available"
+    Provider.GEMINI -> "Google AI Studio key"
     Provider.CLAUDE -> "Anthropic API key"
     Provider.META -> "Meta Model API key · Muse"
     Provider.OPENAI -> "Separate API billing · Live available"
@@ -95,44 +93,107 @@ internal fun method(provider: Provider): String = when (provider) {
 internal fun ProvidersPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () -> Unit) {
     val config by view.store.config.collectAsStateWithLifecycle()
     val consent by view.store.consent.collectAsStateWithLifecycle()
-    Page("Choose an assistant", back) {
+    val route by view.mode.route.collectAsStateWithLifecycle()
+    val phone = route == Route.PHONE_GEMINI
+    val active = if (phone) Provider.GEMINI else config.provider
+    val primary = (listOf(Provider.CHATGPT, Provider.GEMINI, Provider.META, Provider.CLAUDE) + active).distinct()
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val shown = if (expanded) primary + assistantOptions.filterNot { it in primary } else primary
+    Page("Assistant", back) {
         Group(Modifier.selectableGroup()) {
-            assistantOptions.take(5).forEachIndexed { i, item ->
+            shown.forEachIndexed { i, item ->
                 if (i > 0) Rule(74.dp)
                 val slot = view.store.previewProvider(item)
                 val ready = slot.readyForVoice && consent[slot.service.id] == true
-                AssistantChoice(item, item == config.provider,
-                    subtitle = if (ready) slot.answerModel else method(item)) {
-                    if (view.select(item, open)) back()
+                val sub = when {
+                    item == Provider.GEMINI && phone -> "Gemini app · Hey Google"
+                    item == Provider.GEMINI && ready -> "API key saved"
+                    item == Provider.GEMINI -> "Phone app or Google AI Studio"
+                    ready -> if (item == Provider.CHATGPT) "Signed in" else "Saved"
+                    item == Provider.META -> "Meta developer key"
+                    item == Provider.CHATGPT -> "Sign in with ChatGPT"
+                    else -> method(item)
+                }
+                AssistantChoice(item, item == active && (phone || config.enabled && ready), sub) {
+                    if (item == Provider.GEMINI) open(GeminiKey)
+                    else if (view.select(item, open)) back()
                 }
             }
         }
-        Section("More connections")
-        Group(Modifier.selectableGroup()) {
-            assistantOptions.drop(5).forEachIndexed { i, item ->
-                if (i > 0) Rule(74.dp)
-                val slot = view.store.previewProvider(item)
-                val ready = slot.readyForVoice && consent[slot.service.id] == true
-                AssistantChoice(item, item == config.provider,
-                    subtitle = if (ready) slot.answerModel else method(item)) {
-                    if (view.select(item, open)) back()
-                }
-            }
+        if (!expanded) Group {
+            Detail(Icons.Plus, "More assistants", trailing = { Icon(Icons.ChevronDown, null, tint = Dim) }) { expanded = true }
         }
-        Detail(Icons.Ear, "Switch by voice", "Try “${LocalStyle.current.phrase}, switch to Gemini” or “Switch to assistant two”. Listen for the name, then say “Confirm switch”. The numbers follow your home screen. Say “List my shortcuts” to hear them.")
-        Note("Your phone’s digital assistant stays the same. Meta AI here uses Meta’s Muse models with a developer key.")
+        Note("Tap an assistant to set it up or change its account. Your default phone assistant stays the same.")
     }
 }
 
 @Composable
 internal fun DevicesPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () -> Unit) {
+    val route by view.mode.route.collectAsStateWithLifecycle()
+    val voice by view.talk.state.collectAsStateWithLifecycle()
+    val headset by view.headset.target.collectAsStateWithLifecycle()
+    val connection by view.connection.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val direct = route == Route.DIRECT
+    val phone = route == Route.PHONE_GEMINI
+    var connected by remember { mutableStateOf(false) }
+    var visible by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        visible = true
+        onPauseOrDispose { visible = false }
+    }
+    LaunchedEffect(visible, headset, direct) {
+        while (visible && !direct && headset != null) {
+            connected = headset?.audio(audioChoices(context)) != null
+            delay(1500)
+        }
+    }
+    val state = if (direct) connection.link == LinkState.READY else headset != null && connected
+    Page("Glasses", back) {
+        Wayfarers(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 328.dp).fillMaxWidth(), true, "Ray-Ban Meta Wayfarer")
+        Text(LocalStyle.current.deviceName, style = Visor.type.title, color = White, fontSize = 23.sp,
+            modifier = Modifier.align(Alignment.CenterHorizontally))
+        Note(when {
+            state -> "Connected"
+            !direct && headset == null -> "Not linked to Prism"
+            else -> "Disconnected"
+        }, Modifier.align(Alignment.CenterHorizontally), color = if (state) Mint else Dim)
+        if (!direct && headset == null) Action("Pair glasses with Prism", icon = Icons.Glasses) {
+            open(if (Need.NEARBY.granted(context)) BluetoothKey else PhoneAccessKey)
+        }
+        if (direct) Action("Glasses controls") { open(HomeKey) }
+        Group {
+            if (!direct && headset != null) {
+                MenuRow(PrismGlyphs.Bluetooth, "Bluetooth pairing") {
+                    open(if (voice.active) VoiceKey else if (Need.NEARBY.granted(context)) BluetoothKey else PhoneAccessKey)
+                }
+                Rule()
+            }
+            MenuRow(Icons.Camera, "Glasses camera") { open(VisionKey) }
+            if (!direct) {
+                Rule()
+                MenuRow(Icons.Ear, if (phone) "Hey Google" else "Hands-free") {
+                    open(if (phone) GeminiKey else if (voice.active) VoiceKey else PhoneAccessKey)
+                }
+            }
+        }
+        Group {
+            MenuRow(Icons.Shield, "Setup & permissions") { open(PhoneAccessKey) }
+            Rule()
+            MenuRow(Icons.Settings, "Direct control") { open(ControllerKey) }
+        }
+        Note("Ray-Ban Meta · Gen 2 · RW4012", Modifier.align(Alignment.CenterHorizontally))
+    }
+}
+
+@Composable
+internal fun ControllerPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
     val route by view.mode.route.collectAsStateWithLifecycle()
     val config by view.store.config.collectAsStateWithLifecycle()
     val connection by view.connection.state.collectAsStateWithLifecycle()
     val pairs by view.pairs.stored.collectAsStateWithLifecycle()
     val voice by view.talk.state.collectAsStateWithLifecycle()
-    val headset by view.headset.target.collectAsStateWithLifecycle()
     val owns = route == Route.DIRECT
     val paired = !pairs.isNullOrEmpty()
     val connected = owns && connection.link == LinkState.READY
@@ -157,34 +218,15 @@ internal fun DevicesPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
         view.pairs.refresh()
         onPauseOrDispose { }
     }
-    Page("Glasses", back) {
-        Image(painterResource(R.drawable.prism_wayfarer), "Wayfarer Gen 2",
-            Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(.79f).heightIn(max = 164.dp))
-        Text("Ray-Ban Meta Wayfarer", style = Visor.type.title, color = White, fontSize = 25.sp)
-        Note("Gen 2  ·  RW4012", color = Ice)
-        if (voice.active) Action(if (voice.automatic) "Manage auto-listening" else "Return to active session",
-            icon = Icons.Voice) { open(VoiceKey) }
-        else Action(if (headset != null) "Set up “${LocalStyle.current.phrase}”" else "Pair glasses with Prism", icon = Icons.Glasses) {
-            open(if (headset != null) HandsFreeKey else BluetoothKey)
+    Page("Direct control", back) {
+        if (route == Route.PHONE_GEMINI && (paired || canEnroll)) {
+            Note("Direct control uses " + config.provider.label + " in Prism. Your phone’s Gemini app can’t control the glasses camera or built-in wake phrase.")
+            Group { MenuRow(Icons.Voice, "Choose a Prism assistant") { open(ProvidersKey) } }
         }
-        Group {
-            Detail(Icons.Ear, "Hands-free", "Say “${LocalStyle.current.phrase}” near your phone. Hear the answer in your glasses.",
-                tint = Lilac) { open(if (voice.active) VoiceKey else HandsFreeKey) }
-            Rule()
-            Detail(Icons.Plug, "Bluetooth pairing", headset?.name ?: "Find glasses or use a connected pair.") {
-                open(if (voice.active) VoiceKey else BluetoothKey)
-            }
-            Rule()
-            Detail(Icons.Camera, "Glasses camera", "Ask ChatGPT about what you see.", tint = Ice) { open(VisionKey) }
-            Rule()
-            Detail(Icons.Chat, "WhatsApp", "Choose how to send and reply.", tint = Mint) { open(MessagesKey) }
-            Rule()
-            Detail(Icons.Shield, "Setup & permissions") { open(PhoneAccessKey) }
-        }
-        Section("Advanced device control")
-        Note(if (connected) "Connected to " + config.provider.label + ". Prism manages media and voice."
+        if (voice.active) Action("Return to active session", icon = Icons.Voice) { open(VoiceKey) }
+        Note(if (connected) "Glasses connected. Prism manages media and voice with " + config.provider.label + "."
             else if (owns && paired) "Waiting for the glasses. Tap to reconnect."
-            else if (!paired && !canEnroll) "Optional. Import an existing controller backup for camera access inside Prism. Bluetooth voice works without a backup."
+            else if (!paired && !canEnroll) "You need a backup from a previously authorised pair. Bluetooth voice works without one."
             else "Use Prism as the glasses controller for voice and camera access.")
         if (owns && paired) {
             Action(if (connected) "Manage glasses" else "Reconnect glasses", icon = Icons.Glasses) {
@@ -211,6 +253,7 @@ internal fun DevicesPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
     if (warn) AlertDialog(
         onDismissRequest = { warn = false }, title = { Text("Switch glasses to Prism?") },
         text = { Text("Finish other imports before switching. " +
+            (if (route == Route.PHONE_GEMINI) "Prism will switch from phone Gemini to " + config.provider.label + ". " else "") +
             (if (paired) "Prism will use your saved pairing. " else "Prism uses your Meta account to pair. ") +
             "Direct control replaces Bluetooth monitoring and can require pairing again.") },
         confirmButton = { TextButton(onClick = {
@@ -256,6 +299,8 @@ internal fun AccountPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
     val allowed = consent[config.service.id] == true
     var askConsent by remember { mutableStateOf(false) }
     var key by remember(provider) { mutableStateOf("") }
+    var editKey by remember(provider) { mutableStateOf(false) }
+    val configuring = !signed && (!config.hasModel || editKey)
     var url by remember(provider) { mutableStateOf(if (custom && config.baseUrl != "https://api.openai.com/v1") config.baseUrl else "") }
     var model by remember(provider, config.model) { mutableStateOf(config.model.ifBlank { provider.defaultModel }) }
     var error by remember(provider) { mutableStateOf("") }
@@ -336,16 +381,21 @@ internal fun AccountPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
                     Detail(Icons.Close, "Sign out of ChatGPT") { confirming = true }
                 }
             }
-        } else {
-            if (provider == Provider.META) {
-                Note("Use Meta’s Muse models inside Prism. A Meta Model API key is required. Your consumer Meta AI history and glasses controls stay separate.")
+        } else if (configuring) {
+            when {
+                custom -> Note("Enter the API base URL, including /v1 where needed. Keys require HTTPS.")
+                provider == Provider.GEMINI -> Note("Paste a Google AI Studio key for hands-free replies. Google may charge for API use.")
+                provider == Provider.META -> Note("Use a Meta Model API key for Muse. Your Meta AI history stays separate.")
+                else -> Note("Use your provider’s API key. Requests may incur charges.")
             }
-            Note(if (custom) "Use the server’s API base URL, including /v1 where needed. Keys require HTTPS."
-                 else "Prism saves your key using Android Keystore. Your provider may charge for requests.")
             if (custom) Field("Server URL", url, { url = it }, type = KeyboardType.Uri)
             Field(if (config.apiKey.isBlank()) "API key" else "Replace saved key", key, { key = it },
                 hidden = true, type = KeyboardType.Password)
-            Field(if (custom) "Model ID" else "Model ID · optional", model, { model = it })
+            var editModel by rememberSaveable(provider.name) { mutableStateOf(false) }
+            if (custom || editModel) Field(if (custom) "Model ID" else "Model ID · optional", model, { model = it })
+            else if (!config.readyForVoice || editKey) TextButton(onClick = { editModel = true }) {
+                Text("Choose a specific model")
+            }
             Action("Save connection", icon = Icons.Check, primary = !config.readyForVoice) {
                 val uri = Uri.parse(url.trim())
                 val changed = custom && url.trim() != config.baseUrl
@@ -362,10 +412,11 @@ internal fun AccountPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
                     view.store.update { it.copy(apiKey = secret, baseUrl = if (custom) url.trim() else it.baseUrl,
                         model = model.trim().ifBlank { provider.defaultModel }, enabled = true) }
                     key = ""
+                    editKey = false
                     retry++
                 }
             }
-            if (!custom) Action("Get an API key", primary = false) {
+            if (!custom) Action(if (provider == Provider.GEMINI) "Open Google AI Studio" else "Get an API key", primary = false) {
                 runCatching { CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(provider.keys)) }
                     .onFailure { error = "Couldn’t open the provider’s key page." }
             }
@@ -378,8 +429,7 @@ internal fun AccountPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
         if (config.hasModel && !allowed && config.service.id in consent) {
             Action("Review sharing permission", icon = Icons.Shield) { askConsent = true }
         }
-        if (config.readyForVoice && allowed) {
-            Detail(Icons.Bolt, "Voice model", config.answerModel) { open(AssistantSettingsKey) }
+        if (config.readyForVoice && allowed && !configuring) {
             Action(when {
                 voice.automatic -> "Use " + provider.label
                 route == Route.DIRECT -> "Use on glasses"
@@ -392,13 +442,19 @@ internal fun AccountPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
                     else -> PhoneAccessKey
                 })
             }
-            if (!voice.active) Action("Try a conversation", primary = false, icon = Icons.Voice) {
-                view.mode.selectProvider(provider)
-                open(VoiceKey)
-            }
         }
-        Group {
-            Detail(Icons.Settings, "Advanced settings", "Models, languages, live audio and tools") { open(AssistantSettingsKey) }
+        if (!signed && config.hasModel && !editKey) Group {
+            MenuRow(Icons.Plug, if (custom) "Edit connection" else "Change API key") { editKey = true }
+        }
+        if (custom || config.hasModel) Group {
+            if (config.readyForVoice && allowed && !configuring && !voice.active) {
+                MenuRow(Icons.Voice, "Try a conversation") {
+                    view.mode.selectProvider(provider)
+                    open(VoiceKey)
+                }
+                Rule()
+            }
+            MenuRow(Icons.Settings, "Advanced settings") { open(AssistantSettingsKey) }
         }
     }
     if (askConsent) AiConsentSheet(config.service) { view.store.answer(config.service, it); askConsent = false }

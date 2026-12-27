@@ -12,7 +12,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -24,8 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -35,7 +32,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -53,6 +49,7 @@ import com.macedonga.visor.core.connection.GlassesConnection
 import com.macedonga.visor.core.design.Visor
 import com.macedonga.visor.core.session.LinkState
 import com.macedonga.visor.pairs.Pairs
+import com.macedonga.visor.settings.Need
 import com.macedonga.visor.ui.VisorIcons as Icons
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -99,11 +96,30 @@ class PrismViewModel @Inject constructor(
     internal fun takeOneUse(): AudioChoice? = oneUse.also { oneUse = null }
 
     private var returnProvider: Provider? = null
+    private var returnToPhone = false
+
+    fun usePhoneGemini(): Boolean {
+        if (!mode.switch(Route.PHONE_GEMINI)) return false
+        talk.stop()
+        oneUse = null
+        returnToPhone = false
+        returnProvider = null
+        return true
+    }
+
     fun accountClosed() {
-        val previous = returnProvider ?: return
+        val previous = returnProvider
+        val restorePhone = returnToPhone
+        returnToPhone = false
         returnProvider = null
         val current = store.config.value
         if (current.readyForVoice && store.allows(current.service)) return
+        if (restorePhone) {
+            if (previous != null) store.useAssistant(previous)
+            mode.switch(Route.PHONE_GEMINI)
+            return
+        }
+        if (previous == null) return
         val saved = store.previewProvider(previous)
         if (saved.readyForVoice && store.allows(saved.service)) mode.selectProvider(previous)
     }
@@ -116,9 +132,11 @@ class PrismViewModel @Inject constructor(
             return false
         }
         val before = store.config.value
-        val same = mode.route.value != Route.META && before.provider == provider
+        val fromPhone = mode.route.value == Route.PHONE_GEMINI
+        val same = !fromPhone && mode.route.value != Route.META && before.provider == provider
         val next = store.previewProvider(provider)
-        returnProvider = before.provider.takeIf {
+        returnToPhone = fromPhone && (!next.readyForVoice || !store.allows(next.service))
+        returnProvider = if (returnToPhone) before.provider else before.provider.takeIf {
             !same && before.enabled && before.readyForVoice && store.allows(before.service) &&
                 (!next.readyForVoice || !store.allows(next.service))
         }
@@ -143,7 +161,7 @@ internal data class HomeState(
     val handsFree: Boolean = false, val savedBluetooth: Boolean = false, val testOnly: Boolean = false,
     val automatic: Boolean = false, val waiting: Boolean = false, val paused: Boolean = false,
     val phase: VoicePhase = VoicePhase.IDLE, val standby: Standby? = null,
-    val voice: VoiceStyle = VoiceStyle(), val permissions: Boolean = false,
+    val launcher: Boolean = false, val permissions: Boolean = false,
 )
 
 @Composable
@@ -157,16 +175,17 @@ fun PrismRoute(view: PrismViewModel, open: (NavKey) -> Unit) {
     val voice by view.talk.state.collectAsStateWithLifecycle()
     val draft by view.outbox.draft.collectAsStateWithLifecycle()
     val preferred by view.headset.target.collectAsStateWithLifecycle()
-    val ready = config.readyForVoice && config.enabled && consent[config.service.id] == true
+    val phone = route == Route.PHONE_GEMINI
+    val ready = phone || config.readyForVoice && config.enabled && consent[config.service.id] == true
     val direct = route == Route.DIRECT
     var visible by remember { mutableStateOf(false) }
-    var allowed by remember { mutableStateOf(voiceNeeds.all(context::voiceAccess)) }
+    var allowed by remember { mutableStateOf(false) }
     var bluetooth by remember { mutableStateOf(false) }
-    var speech by remember(config.provider) { mutableStateOf(VoiceStyle.read(context, config.provider)) }
+    var launcher by remember { mutableStateOf(false) }
     LifecycleResumeEffect(route, pairs) {
         visible = true
-        allowed = voiceNeeds.all(context::voiceAccess)
-        speech = VoiceStyle.read(context, config.provider)
+        allowed = if (phone) context.voiceAccess(Need.NEARBY) else voiceNeeds.all(context::voiceAccess)
+        launcher = phone && context.geminiLauncher() != null
         view.reconnect()
         view.outbox.expire()
         onPauseOrDispose { visible = false }
@@ -180,95 +199,133 @@ fun PrismRoute(view: PrismViewModel, open: (NavKey) -> Unit) {
         } else bluetooth = false
     }
     val connected = if (direct) connection.link == LinkState.READY else bluetooth
-    PrismHome(
-        HomeState(route, config.provider, ready, connected, connection.device?.battery?.percent?.takeIf { direct && connected },
-            !pairs.isNullOrEmpty(), voice.active, draft?.let { it.expires > SystemClock.elapsedRealtime() } == true,
-            voice.active && voice.handsFree, preferred != null, voice.testOnly, voice.automatic && voice.active,
-            voice.waiting, voice.muted, voice.phase, voice.standby, speech, allowed),
-        choose = { view.select(it, open) },
-        open = open,
-        primary = {
-            when {
-                voice.active && voice.standby == Standby.SETUP -> open(AccountKey)
-                voice.active -> open(VoiceKey)
-                direct -> open(if (ready) DevicesKey else AccountKey)
-                else -> open(PhoneAccessKey)
+    val state = HomeState(route, if (phone) Provider.GEMINI else config.provider, ready, connected,
+        connection.device?.battery?.percent?.takeIf { direct && connected },
+        !pairs.isNullOrEmpty(), voice.active, draft?.let { it.expires > SystemClock.elapsedRealtime() } == true,
+        voice.active && voice.handsFree, preferred != null, voice.testOnly, voice.automatic && voice.active,
+        voice.waiting, voice.muted, voice.phase, voice.standby, launcher, allowed)
+    PrismHome(state, open) { action ->
+        when (action) {
+            HomeAction.SETUP -> open(PhoneAccessKey)
+            HomeAction.DEVICE -> open(if (direct && state.hasPair) HomeKey else DevicesKey)
+            HomeAction.CONVERSATION -> open(VoiceKey)
+            HomeAction.ACCOUNT -> open(AccountKey)
+            HomeAction.PAUSE, HomeAction.RESUME -> {
+                val current = view.talk.state.value
+                if (current.active && current.automatic && current.muted == (action == HomeAction.RESUME)) view.talk.toggleMute()
             }
-        },
-        pause = view.talk::toggleMute,
-    )
+            HomeAction.GEMINI -> if (!context.openPhoneGemini()) open(GeminiKey)
+            HomeAction.GOOGLE_SETTINGS -> open(GeminiKey)
+        }
+    }
+}
+
+internal enum class HomeAction(val title: String) {
+    SETUP("Set up Prism"), DEVICE("Manage glasses"), CONVERSATION("Open conversation"),
+    ACCOUNT("Check account"), PAUSE("Pause listening"), RESUME("Resume listening"),
+    GEMINI("Open Gemini"), GOOGLE_SETTINGS("Gemini settings")
+}
+
+internal data class HomePrompt(
+    val title: String, val detail: String, val action: HomeAction, val button: String = action.title,
+)
+
+/** One visible next step. A phone assistant is never presented as a Prism microphone session. */
+internal fun HomeState.prompt(phrase: String): HomePrompt {
+    val provider = selected?.label ?: "your assistant"
+    if (route == Route.DIRECT && !calling) return when {
+        !ready -> HomePrompt("Finish voice setup", "Connect an assistant to your glasses.", HomeAction.ACCOUNT)
+        !connected -> HomePrompt("Waiting for glasses", "Put them on to reconnect.", HomeAction.DEVICE)
+        else -> HomePrompt("Say “Hey Meta”", provider + " · Direct connection", HomeAction.DEVICE)
+    }
+    if (route == Route.PHONE_GEMINI) return when {
+        !savedBluetooth -> HomePrompt("Say “Hey Google”", "Use Voice Match near your phone. Link your glasses to see their status.", HomeAction.SETUP, "Link glasses")
+        !permissions -> HomePrompt("Check Bluetooth access", "Allow nearby devices to see your glasses here.", HomeAction.SETUP, "Review access")
+        !connected -> HomePrompt("Waiting for glasses", "Put them on and select them in Media output.", HomeAction.DEVICE, "Check connection")
+        else -> HomePrompt("Say “Hey Google”", "Gemini listens on your phone with Voice Match.",
+            if (launcher) HomeAction.GEMINI else HomeAction.GOOGLE_SETTINGS)
+    }
+    if (!savedBluetooth && !calling) return HomePrompt("Connect your glasses",
+        "Start with Bluetooth. You can set up voice later.", HomeAction.SETUP)
+    if (!calling) return when {
+        !ready || !permissions -> HomePrompt("Set up voice", "Choose how to ask questions through your glasses.", HomeAction.SETUP, "Continue setup")
+        else -> HomePrompt("Hands-free is off", "Set up “" + phrase + "” to listen on connect.", HomeAction.SETUP, "Set up hands-free")
+    }
+    if (testOnly) return HomePrompt("Offline test", "Check the phone mic and glasses audio.", HomeAction.CONVERSATION, "Return to test")
+    if (standby == Standby.SETUP) return HomePrompt("Connect $provider", "Your microphone is off.", HomeAction.ACCOUNT)
+    if (paused && automatic) return HomePrompt("Listening paused", "Your phone microphone is off.", HomeAction.RESUME)
+    val next = if (automatic) HomeAction.PAUSE else HomeAction.CONVERSATION
+    if (waiting) return when (standby) {
+        Standby.BUSY -> HomePrompt("On a call", "Listening will resume after your call.", next)
+        Standby.SYSTEM_MUTED -> HomePrompt("Microphone off", "Turn on mic access in Android.", next)
+        Standby.BLOCKED -> HomePrompt("Check media audio", "Prism will try to reconnect.", HomeAction.CONVERSATION, "Check connection")
+        Standby.RETRYING, Standby.SETTLING -> HomePrompt("Connecting…", "Checking your glasses audio.", next)
+        else -> HomePrompt("Waiting for glasses", "Listening starts when they connect.", next)
+    }
+    val title = when {
+        paused -> "Microphone muted"
+        phase == VoicePhase.LOOKING -> "Looking through your glasses"
+        phase == VoicePhase.THINKING -> "Thinking…"
+        phase == VoicePhase.SPEAKING -> "Speaking"
+        phase == VoicePhase.LISTENING -> "Listening…"
+        phase == VoicePhase.ARMED -> "Say “$phrase”"
+        else -> "Getting ready…"
+    }
+    val detail = when {
+        paused -> "Open the conversation to unmute."
+        phase == VoicePhase.LOOKING -> "Taking one photo for $provider."
+        phase == VoicePhase.SPEAKING -> "Reply from $provider"
+        phase == VoicePhase.THINKING -> "Waiting for $provider"
+        else -> "$provider uses your phone mic."
+    }
+    return HomePrompt(title, detail, next)
 }
 
 @Composable
-internal fun PrismHome(
-    state: HomeState, choose: (Provider) -> Unit, open: (NavKey) -> Unit, primary: () -> Unit, pause: () -> Unit = {},
-) {
-    val selected = state.selected ?: Provider.CHATGPT
+internal fun PrismHome(state: HomeState, open: (NavKey) -> Unit, primary: (HomeAction) -> Unit) {
     val style = LocalStyle.current
-    val options = style.shortcuts(selected)
     val font = LocalDensity.current.fontScale
-    val direct = state.route == Route.DIRECT
+    val prompt = state.prompt(style.phrase)
     val device = {
         open(when {
-            direct && state.hasPair -> HomeKey
-            !direct && !state.savedBluetooth && state.permissions -> BluetoothKey
-            !direct && !state.savedBluetooth -> PhoneAccessKey
+            state.route == Route.DIRECT && state.hasPair -> HomeKey
+            !state.savedBluetooth && state.route != Route.DIRECT -> PhoneAccessKey
             else -> DevicesKey
         })
     }
     Box(Modifier.fillMaxSize().background(Ink).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-        BoxWithConstraints(Modifier.widthIn(max = 560.dp).fillMaxSize()) {
-            val compact = maxHeight < 775.dp
-            val pad = if (maxWidth < 360.dp) 15.dp else 20.dp
-            val large = font > 1.35f || maxWidth < 337.dp
+        BoxWithConstraints(Modifier.widthIn(max = 660.dp).fillMaxSize()) {
+            val compact = maxHeight < 755.dp || font > 1.25f
+            val landscape = maxWidth >= 535.dp && maxHeight < 530.dp && font < 1.5f
+            val large = !landscape && (font > 1.35f || maxWidth < 337.dp)
+            val pad = if (maxWidth < 360.dp) 16.dp else 23.dp
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(start = pad, end = 10.dp).heightIn(min = if (compact) 56.dp else 68.dp),
+                Row(Modifier.fillMaxWidth().padding(start = pad, end = 12.dp).heightIn(min = if (compact) 58.dp else 68.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Brand(31.dp)
-                    Text("Prism", Modifier.weight(1f).padding(start = 8.dp), style = Visor.type.title, color = White,
-                        fontSize = 25.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.75).sp)
-                    RoundAction(Icons.Settings, "Customise Prism") { open(StyleKey) }
-                    RoundAction(PrismGlyphs.Settings, "Settings") { open(OptionsKey) }
+                    Brand(28.dp)
+                    Text("Prism", Modifier.weight(1f).padding(start = 7.dp), style = Visor.type.title, color = White,
+                        fontSize = 23.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.55).sp)
+                    RoundAction(PrismGlyphs.Settings, "Settings", Modifier.background(Glass, CircleShape)) { open(OptionsKey) }
                 }
-                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
-                    .padding(start = pad, end = pad, top = 5.dp, bottom = 20.dp)) {
-                    DeviceCard(state, compact, onClick = device)
-                    Spacer(Modifier.height(if (compact) 12.dp else 23.dp))
-                    Row(Modifier.fillMaxWidth().heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Assistant", Modifier.weight(1f), style = Visor.type.heading, color = White,
-                            fontSize = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.5).sp)
-                        Row(Modifier.clip(RoundedCornerShape(15.dp)).clickable(role = Role.Button) { open(ProvidersKey) }
-                            .heightIn(min = 48.dp).padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("All assistants", style = Visor.type.label, color = style.finish.accent, fontSize = 14.sp)
-                            Icon(Icons.Chevron, null, Modifier.size(17.dp), tint = style.finish.accent)
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    val height = maxHeight
+                    val inset = maxWidth == 660.dp
+                    if (landscape) {
+                        Row(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = height),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { DeviceCard(state, true, inset = true, onClick = device) }
+                            Box(Modifier.weight(1f)) { HomeVoice(state, prompt, true, primary) }
+                        }
+                    } else {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = height)
+                            .padding(vertical = if (compact) 10.dp else 18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.SpaceEvenly) {
+                            DeviceCard(state, compact, inset = inset, onClick = device)
+                            Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
+                            HomeVoice(state, prompt, compact, primary)
                         }
                     }
-                    Column(Modifier.fillMaxWidth().selectableGroup()) {
-                        for (row in options.chunked(if (large) 2 else 4)) {
-                            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                for (item in row) {
-                                    val checked = item == selected
-                                    val shape = RoundedCornerShape(21.dp)
-                                    val tint = style.finish.accent
-                                    Column(Modifier.weight(1f).clip(shape)
-                                        .background(if (checked) tint.copy(.125f) else Glass)
-                                        .border(if (checked) 1.5.dp else 1.dp, if (checked) tint else Color(0x0CFFFFFF), shape)
-                                        .selectable(selected = checked, onClick = { choose(item) }, role = Role.RadioButton)
-                                        .padding(vertical = if (compact) 11.dp else 15.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally) {
-                                        ProviderSymbol(item, if (compact) 34.dp else 39.dp)
-                                        Text(if (item == Provider.OPENAI) "OpenAI" else if (item == Provider.OPENAI_COMPATIBLE) "Custom" else item.label,
-                                            Modifier.padding(top = 9.dp), style = Visor.type.label, color = if (checked) tint else White,
-                                            fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
-                                            fontSize = if (item == Provider.OPENROUTER) 12.sp else 13.sp,
-                                            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(if (compact) 17.dp else 25.dp))
-                    AssistantControls(state, selected, open, primary, pause)
                 }
                 NavigationStrip(state, large, open)
             }
@@ -276,127 +333,102 @@ internal fun PrismHome(
     }
 }
 
+/** Show the selected frame and its current connection. */
 @Composable
-internal fun DeviceCard(state: HomeState, compact: Boolean, preview: String? = null, onClick: () -> Unit) {
+internal fun DeviceCard(state: HomeState, compact: Boolean, preview: String? = null, inset: Boolean = false, onClick: () -> Unit) {
     val style = LocalStyle.current
-    val finish = style.finish
-    val dark = Color(0xFF111825)
-    val shape = RoundedCornerShape(if (compact) 27.dp else 33.dp)
+    val paired = if (state.route == Route.DIRECT) state.hasPair else state.savedBluetooth
     val status = when {
-        preview != null -> "Colour preview"
         state.connected -> "Connected"
-        state.savedBluetooth || state.hasPair -> "Disconnected"
-        else -> "Not paired"
+        paired -> "Disconnected"
+        else -> "Not linked to Prism"
     }
-    val large = LocalDensity.current.fontScale > 1.44f
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(shape)
-        .background(Brush.linearGradient(listOf(finish.light, finish.shade)))
-        .then(if (preview != null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))) {
-        val height = (maxWidth * if (compact) .37f else .46f).coerceIn(113.dp, 218.dp)
-        Canvas(Modifier.matchParentSize()) {
-            val centre = Offset(size.width * .58f, size.height * .50f)
-            drawRect(Brush.radialGradient(listOf(Color.White.copy(.60f), Color.Transparent), centre, size.width * .59f))
-            drawRect(Brush.radialGradient(listOf(finish.shade.copy(.36f), Color.Transparent),
-                Offset(size.width * .12f, size.height), size.width * .53f))
-            val shade = Offset(size.width * .51f, size.height * .77f)
-            scale(1f, .113f, shade) {
-                drawCircle(Brush.radialGradient(listOf(dark.copy(.30f), dark.copy(.14f), Color.Transparent),
-                    shade, size.width * .40f), size.width * .40f, shade)
+    val show = if (preview == null) Modifier.clickable(role = Role.Button, onClickLabel = "Glasses details", onClick = onClick)
+        else Modifier
+    Column(Modifier.fillMaxWidth().then(show), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Ray-Ban Meta", style = Visor.type.label, fontWeight = FontWeight.Medium,
+            fontSize = 14.sp, color = Dim, letterSpacing = .15.sp)
+        Text(preview ?: style.deviceName, Modifier.padding(horizontal = 20.dp, vertical = 5.dp),
+            color = White, style = Visor.type.title, fontSize = if (compact) 25.sp else 30.sp, lineHeight = 35.sp,
+            fontWeight = FontWeight.SemiBold, letterSpacing = (-.52).sp, textAlign = TextAlign.Center)
+        if (preview == null) Row(verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)) {
+            Box(Modifier.size(7.dp).background(if (state.connected) Mint else Soft, CircleShape))
+            Text(status, Modifier.padding(start = 8.dp), color = if (state.connected) Mint else Dim,
+                style = Visor.type.label, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            if (state.battery != null) {
+                Icon(Icons.Battery, null, Modifier.padding(start = 15.dp).size(20.dp), tint = Dim)
+                Text(state.battery.toString() + "%", Modifier.padding(start = 5.dp), color = Dim, style = Visor.type.label)
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = if (compact) 15.dp else 19.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Ray-Ban Meta", color = dark.copy(.69f), style = Visor.type.label, fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium)
-                    Text(preview ?: style.deviceName, color = dark, style = Visor.type.title,
-                        fontSize = if (compact) 23.sp else 26.sp, fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-.85).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val enlarged = LocalDensity.current.fontScale > 1.35f
+        Wayfarers(Modifier.fillMaxWidth(if (enlarged) .68f else 1f), compact,
+            bounded = enlarged || inset || preview != null)
+    }
+}
+
+@Composable
+internal fun Wayfarers(modifier: Modifier, compact: Boolean, description: String? = null, bounded: Boolean = true) {
+    val finish = LocalStyle.current.finish
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val height = (maxWidth * if (compact) .55f else .68f).coerceIn(108.dp, 362.dp)
+        Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.matchParentSize()) {
+                val focus = Offset(center.x, size.height * .51f)
+                val radius = size.width * if (bounded) .5f else .71f
+                scale(1f, size.height * .5f / radius, focus) {
+                    drawCircle(Brush.radialGradient(
+                        0f to finish.shade.copy(.64f), .33f to finish.shade.copy(.44f),
+                        .62f to finish.shade.copy(.18f), .84f to finish.shade.copy(.038f),
+                        1f to finish.shade.copy(0f), center = focus, radius = radius),
+                        radius = radius, center = focus)
                 }
-                if (preview == null) Box(Modifier.size(36.dp).background(Color.White.copy(.48f), CircleShape),
-                    contentAlignment = Alignment.Center) { Icon(PrismGlyphs.Expand, null, Modifier.size(19.dp), tint = dark) }
-            }
-            Image(painterResource(R.drawable.prism_wayfarer), "Ray-Ban Meta Wayfarer",
-                Modifier.fillMaxWidth().height(height).padding(vertical = 3.dp), contentScale = ContentScale.Fit)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(if (state.connected) Color(0xFF0B7859) else dark.copy(.54f), CircleShape))
-                Text(status, Modifier.padding(start = 8.dp).weight(1f), color = dark,
-                    style = Visor.type.label, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                if (state.battery != null) {
-                    Icon(Icons.Battery, null, Modifier.size(23.dp), tint = dark)
-                    Text("${state.battery}%", Modifier.padding(start = 5.dp), color = dark, style = Visor.type.label)
-                } else if (preview == null && !large) {
-                    Icon(PrismGlyphs.Bluetooth, null, Modifier.size(16.dp), tint = dark.copy(.7f))
-                    Text(if (state.route == Route.DIRECT) "Direct" else "Bluetooth", Modifier.padding(start = 5.dp), color = dark.copy(.75f),
-                        style = Visor.type.label, fontSize = 13.sp)
+                val shelf = Offset(center.x, size.height * .64f)
+                scale(1f, .17f * size.height / radius, shelf) {
+                    drawCircle(Brush.radialGradient(
+                        0f to finish.light.copy(.49f), .58f to finish.light.copy(.14f),
+                        1f to finish.light.copy(0f), center = shelf, radius = radius), radius, shelf)
+                }
+                val floor = Offset(center.x, size.height * if (compact) .85f else .81f)
+                scale(1f, .09f, floor) {
+                    drawCircle(Brush.radialGradient(listOf(Ink.copy(.68f), Ink.copy(.3f), Ink.copy(0f)),
+                        floor, size.width * .37f), size.width * .37f, floor)
                 }
             }
+            Image(painterResource(R.drawable.prism_wayfarer), description, Modifier.fillMaxWidth(.866f)
+                .height(height * .70f), contentScale = ContentScale.Fit)
         }
     }
 }
 
 @Composable
-private fun AssistantControls(state: HomeState, selected: Provider, open: (NavKey) -> Unit, primary: () -> Unit, pause: () -> Unit) {
+private fun HomeVoice(state: HomeState, prompt: HomePrompt, compact: Boolean, primary: (HomeAction) -> Unit) {
     val accent = LocalStyle.current.finish.accent
-    val direct = state.route == Route.DIRECT
-    val listening = state.phase == VoicePhase.ARMED && !state.paused
-    val title = when {
-        state.testOnly -> "Offline test"
-        state.paused -> "Listening paused"
-        state.standby == Standby.SETUP -> "Connect " + selected.label
-        state.standby == Standby.SYSTEM_MUTED -> "Phone mic muted"
-        state.standby == Standby.BUSY -> "Waiting for call to end"
-        state.standby == Standby.BLOCKED -> "Checking Bluetooth"
-        state.waiting -> "Waiting for glasses"
-        state.phase == VoicePhase.OPENING -> "Connecting audio"
-        state.phase == VoicePhase.LOOKING -> "Looking through your glasses…"
-        state.phase == VoicePhase.THINKING -> "Thinking…"
-        state.phase == VoicePhase.SPEAKING -> "Speaking"
-        state.phase == VoicePhase.LISTENING -> "Listening"
-        listening -> "Say “${LocalStyle.current.phrase}”"
-        direct -> if (state.ready) "Glasses controls" else "Connect " + selected.label
-        else -> "Hands-free"
-    }
-    val description = when {
-        state.waiting || state.paused -> "Mic off · Listen on connect"
-        state.calling -> selected.label + " · " + state.voice.voice.title + " · Phone mic"
-        direct -> "Direct control"
-        state.savedBluetooth && state.ready && state.permissions -> "Listen on connect is off"
-        else -> "Say “${LocalStyle.current.phrase}” to ask " + selected.label
-    }
-    Group {
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = primary)
-            .padding(horizontal = 16.dp).heightIn(min = 75.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(46.dp).background(accent.copy(.11f), CircleShape), contentAlignment = Alignment.Center) {
-                val motion = if (state.phase == VoicePhase.SPEAKING || state.phase == VoicePhase.LISTENING)
-                    rememberInfiniteTransition(label = "Reply").animateFloat(0f, 6.28318f, infiniteRepeatable(
-                        tween(970, easing = LinearEasing)), label = "Pulse").value else 0f
-                SoundBars(Modifier.size(30.dp, 24.dp), if (listening) Mint else accent, motion)
-            }
-            Column(Modifier.weight(1f).padding(start = 13.dp, top = 10.dp, bottom = 10.dp, end = 6.dp)) {
-                Text(title, color = White, style = Visor.type.body, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                Text(description, Modifier.padding(top = 3.dp), color = Dim, style = Visor.type.label, fontSize = 13.sp)
-            }
-            if (state.automatic) RoundAction(if (state.paused) Icons.Play else Icons.Pause,
-                if (state.paused) "Resume listening" else "Pause listening", onClick = pause)
-            else Icon(Icons.Chevron, null, Modifier.size(20.dp), tint = Soft)
+    val changing = state.phase == VoicePhase.SPEAKING || state.phase == VoicePhase.LISTENING
+    val largeText = LocalDensity.current.fontScale > 1.3f
+    Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = if (compact) 22.dp else 30.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        if (state.calling && !state.waiting && !state.paused) {
+            val motion = if (changing) rememberInfiniteTransition(label = "Speaking").animateFloat(0f,
+                6.28318f, infiniteRepeatable(tween(950, easing = LinearEasing)), label = "Wave").value else 0f
+            SoundBars(Modifier.size(52.dp, 32.dp), accent, motion)
+            Spacer(Modifier.height(13.dp))
         }
-        Rule(75.dp)
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(SoundKey) }
-            .padding(horizontal = 17.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Speaker, null, Modifier.width(44.dp).height(23.dp), tint = accent)
-            Text("Voice and speed", Modifier.weight(1f).padding(start = 13.dp), style = Visor.type.body, color = White)
-            Text(state.voice.voice.title, color = Dim, style = Visor.type.label)
-            Icon(Icons.Chevron, null, Modifier.size(19.dp), tint = Soft)
+        Text(prompt.title, color = White, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
+            style = Visor.type.title, fontSize = if (compact) 22.sp else 25.sp, lineHeight = 30.sp,
+            letterSpacing = (-.35).sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Note(prompt.detail, Modifier.padding(top = 7.dp).then(Modifier.fillMaxWidth()), center = true)
+        Spacer(Modifier.height(if (compact || largeText) 17.dp else 25.dp))
+        val action = prompt.action
+        val icon = when (action) {
+            HomeAction.PAUSE -> Icons.Pause
+            HomeAction.RESUME -> Icons.Play
+            HomeAction.GEMINI -> PrismGlyphs.Expand
+            HomeAction.SETUP -> if (!state.savedBluetooth) PrismGlyphs.Bluetooth else Icons.Mic
+            else -> null
         }
+        Action(prompt.button, icon = icon, primary = action != HomeAction.PAUSE) { primary(action) }
     }
-    Spacer(Modifier.height(15.dp))
-    if (!state.calling && !direct) Action(when {
-        state.savedBluetooth && state.ready -> "Set up listen on connect"
-        state.savedBluetooth || state.ready || state.permissions -> "Continue setup"
-        else -> "Set up Prism"
-    }, icon = Icons.Glasses, onClick = primary)
-    else Action(if (state.automatic) "Manage hands-free" else if (state.calling) "Open conversation" else "Talk to " + selected.label, icon = Icons.Voice) { open(VoiceKey) }
 }
 
 @Composable
@@ -420,14 +452,18 @@ internal fun AssistantChoice(provider: Provider, selected: Boolean, subtitle: St
 @Composable
 private fun NavigationStrip(state: HomeState, large: Boolean, open: (NavKey) -> Unit) {
     val direct = state.route == Route.DIRECT && state.hasPair
-    val bar = Modifier.fillMaxWidth().padding(vertical = 5.dp, horizontal = 8.dp)
+    val bar = Modifier.fillMaxWidth().padding(vertical = if (large) 0.dp else 6.dp, horizontal = 8.dp)
     val buttons = LocalStyle.current.buttons
     Spacer(Modifier.fillMaxWidth().height(1.dp).background(RowLine))
     for (items in buttons.chunked(if (large) 2 else 4)) {
         Row(bar, verticalAlignment = Alignment.CenterVertically) {
             for (item in items) {
+                val chats = state.route == Route.PHONE_GEMINI && (item == HomeButton.CHATS || item == HomeButton.TALK)
+                val context = LocalContext.current
                 DestinationIcon(item.icon, item.title, item == HomeButton.WHATSAPP && state.draft, large) {
-                    open(item.destination(direct))
+                    if (chats) {
+                        if (!context.openPhoneGemini()) open(GeminiKey)
+                    } else open(item.destination(direct))
                 }
             }
         }
@@ -442,8 +478,8 @@ private fun RowScope.DestinationIcon(
         .clickable(role = Role.Button, onClick = action).semantics { if (dot) stateDescription = "Draft ready" }
     val picture = @Composable {
         Box {
-            if (icon == null) WhatsAppMark(if (wide) 23.dp else 26.dp)
-            else Icon(icon, null, tint = White, modifier = Modifier.size(if (wide) 23.dp else 26.dp))
+            if (icon == null) WhatsAppMark(if (wide) 22.dp else 24.dp)
+            else Icon(icon, null, tint = Dim, modifier = Modifier.size(if (wide) 22.dp else 24.dp))
             if (dot) Box(Modifier.align(Alignment.TopEnd).size(9.dp).background(Mint, CircleShape).border(1.dp, Ink, CircleShape))
         }
     }
@@ -455,7 +491,7 @@ private fun RowScope.DestinationIcon(
     } else {
         Column(tap.padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             picture()
-            Text(label, Modifier.padding(top = 5.dp), color = White, style = Visor.type.label, fontSize = 12.sp,
+            Text(label, Modifier.padding(top = 6.dp), color = Dim, style = Visor.type.label, fontSize = 12.sp,
                 textAlign = TextAlign.Center)
         }
     }

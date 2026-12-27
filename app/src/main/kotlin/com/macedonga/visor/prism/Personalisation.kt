@@ -150,6 +150,8 @@ internal fun StylePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
     val change = LocalChangeStyle.current
     val accent = style.finish.accent
     val config by view.store.config.collectAsStateWithLifecycle()
+    val route by view.mode.route.collectAsStateWithLifecycle()
+    val phone = route == Route.PHONE_GEMINI
     var name by rememberSaveable { mutableStateOf(style.deviceName) }
     var instructions by rememberSaveable { mutableStateOf(config.instructions) }
     var pinned by rememberSaveable(stateSaver = favouriteSaver) { mutableStateOf(style.favourites) }
@@ -167,7 +169,7 @@ internal fun StylePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
     if (confirmExit) AlertDialog(
         onDismissRequest = { confirmExit = false }, containerColor = Glass,
         title = { Text("Save your changes?", color = White) },
-        text = { Text(if (canSave) "Save your glasses name, shortcuts and instructions before leaving?"
+        text = { Text(if (canSave) "Save your changes before leaving?"
             else "A name and four shortcuts are needed to save.", color = Dim) },
         confirmButton = {
             TextButton(onClick = { if (canSave) save() else confirmExit = false }) {
@@ -196,42 +198,54 @@ internal fun StylePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
             }
         }
         Field("Glasses name", name, { name = it.take(32) })
-        Group {
-            Detail(Icons.Ear, "Wake phrase", LocalStyle.current.phrase) { open(WakeKey) }
-            Rule()
-            Detail(Icons.Speaker, "Voice and speed", "Preview six voices", tint = accent) { open(SoundKey) }
-            Rule()
-            Detail(Icons.Apps, "Bottom buttons", style.buttons.joinToString(" · ") { it.title }, tint = accent) { open(ButtonsKey) }
-            Rule()
-            PrismToggle("Listening tones", "Play a tone when Prism waits for your question", style.chimes,
-                leading = { Icon(Icons.Bell, null, Modifier.size(25.dp), tint = accent) }) {
-                change(style.copy(chimes = it))
-            }
-        }
-        Section("Assistant shortcuts")
-        Note("Tap in order to pin four. A new choice replaces the fourth. Your active assistant always appears.")
-        Group {
-            for ((index, item) in assistantOptions.withIndex()) {
-                if (index != 0) Rule()
-                val included = item in pinned
-                Row(Modifier.fillMaxWidth().toggleable(included, role = Role.Checkbox) {
-                    pinned = if (it) (pinned.take(3) + item) else pinned - item
-                }.padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    ProviderSymbol(item, 31.dp)
-                    Text(item.label, Modifier.weight(1f).padding(horizontal = 14.dp), color = White, style = Visor.type.body)
-                    if (included) {
-                        Box(Modifier.size(25.dp).background(accent, CircleShape), contentAlignment = Alignment.Center) {
-                            Text((pinned.indexOf(item) + 1).toString(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                        }
-                    } else Icon(Icons.Plus, null, Modifier.size(20.dp), tint = Dim)
+        if (phone) {
+            Group { MenuRow(Icons.Apps, "Bottom buttons") { open(ButtonsKey) } }
+        } else {
+            Group {
+                Detail(Icons.Ear, "Wake phrase", LocalStyle.current.phrase) { open(WakeKey) }
+                Rule()
+                Detail(Icons.Speaker, "Voice and speed", "Preview six voices", tint = accent) { open(SoundKey) }
+                Rule()
+                Detail(Icons.Apps, "Bottom buttons", style.buttons.joinToString(" · ") { it.title }, tint = accent) { open(ButtonsKey) }
+                Rule()
+                PrismToggle("Listening tones", "Play a tone when Prism waits for your question", style.chimes,
+                    leading = { Icon(Icons.Bell, null, Modifier.size(25.dp), tint = accent) }) {
+                    change(style.copy(chimes = it))
                 }
             }
+            var showShortcuts by rememberSaveable { mutableStateOf(false) }
+            Group {
+                Detail(Icons.Apps, "Voice shortcuts", "Set four assistants to switch by number",
+                    trailing = { Icon(if (showShortcuts) Icons.ChevronDown else Icons.Chevron, null, tint = Soft) }) {
+                    showShortcuts = !showShortcuts
+                }
+            }
+            if (showShortcuts) {
+                Note("Tap in order to pick four. A new choice replaces the fourth. Say “List my shortcuts” to hear the order.")
+                Group {
+                    for ((index, item) in assistantOptions.withIndex()) {
+                        if (index != 0) Rule()
+                        val included = item in pinned
+                        Row(Modifier.fillMaxWidth().toggleable(included, role = Role.Checkbox) {
+                            pinned = if (it) (pinned.take(3) + item) else pinned - item
+                        }.padding(horizontal = 18.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            ProviderSymbol(item, 31.dp)
+                            Text(item.label, Modifier.weight(1f).padding(horizontal = 14.dp), color = White, style = Visor.type.body)
+                            if (included) {
+                                Box(Modifier.size(25.dp).background(accent, CircleShape), contentAlignment = Alignment.Center) {
+                                    Text((pinned.indexOf(item) + 1).toString(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                                }
+                            } else Icon(Icons.Plus, null, Modifier.size(20.dp), tint = Dim)
+                        }
+                    }
+                }
+                if (pinned.size < 4) Note("Choose " + (4 - pinned.size) + " more to save.", color = accent)
+            }
+            Section("How should it reply?")
+            Field("Custom instructions", instructions, { instructions = it.take(maxOf(1600, config.instructions.length)) }, lines = 6)
+            Note("For example, “Keep it brief and use British English.” The first 1,600 characters are shared with the assistant on voice requests.")
         }
-        if (pinned.size < 4) Note("Choose " + (4 - pinned.size) + " more to save.", color = accent)
-        Section("How should it reply?")
-        Field("Custom instructions", instructions, { instructions = it.take(maxOf(1600, config.instructions.length)) }, lines = 6)
-        Note("For example, “Keep it brief and use British English.” The first 1,600 characters are shared with the assistant on voice requests.")
         if (name.isBlank()) Note("Enter a name for your glasses.", color = accent)
         Action(if (saved) "Saved" else "Save changes", icon = Icons.Check, enabled = canSave, onClick = save)
     }

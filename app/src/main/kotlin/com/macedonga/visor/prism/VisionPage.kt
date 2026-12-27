@@ -3,24 +3,17 @@ package com.macedonga.visor.prism
 
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import com.macedonga.visor.PhoneAccessKey
-import com.macedonga.visor.core.assistant.Provider
 import com.macedonga.visor.core.assistant.service
 import com.macedonga.visor.core.design.Visor
 import com.macedonga.visor.settings.Need
@@ -53,76 +46,71 @@ internal fun VisionPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () -
     val direct = route == Route.DIRECT
     val target = pair
     val linked = approved?.takeIf { camera.approvedFor(target) == it }
-    val account = config.provider == Provider.CHATGPT && config.enabled && config.readyForVoice &&
-        consent[config.service.id] == true
+    val phone = route == Route.PHONE_GEMINI
+    val recipient = if (phone) PhotoRecipient.PREVIEW else PhotoRecipient.forAssistant(config.provider)
+    val account = config.enabled && config.readyForVoice && consent[config.service.id] == true
     LifecycleResumeEffect(Unit) {
         revision++
         view.pairs.refresh()
         onPauseOrDispose { }
     }
     Page("Glasses camera", back) {
-        Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(accent.copy(.21f), Glass)),
-            RoundedCornerShape(26.dp)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Camera, null, Modifier.size(21.dp), tint = accent)
-                Spacer(Modifier.width(9.dp))
-                Text("Ask about your view", color = accent, style = Visor.type.label)
-            }
+        if (phone) {
+            Text("A photo for Gemini", color = White, style = Visor.type.title, fontWeight = FontWeight.SemiBold)
+            Note("Review one photo from your glasses, then choose where to share it. “Hey Google” can’t trigger the Ray-Ban camera.")
+        } else {
             val phrase = if (direct) "Hey Meta" else style.phrase
             Text("“$phrase, what am I looking at?”", color = White, fontWeight = FontWeight.SemiBold,
-                fontSize = 25.sp, lineHeight = 31.sp, style = Visor.type.title)
+                fontSize = 24.sp, lineHeight = 30.sp, style = Visor.type.title)
+            if (direct || recipient != null) Note("A visual question sends one new glasses photo to " +
+                config.provider.label + ". The glasses control the capture light.")
         }
         if (direct) {
-            Note("Prism uses the camera on your directly paired glasses. Your normal glasses wake phrase applies. Other direct features have their own history settings.")
             Group {
-                PrismToggle("Visual questions", "Let your selected assistant see a photo when you ask about your view.",
+                PrismToggle("Visual questions", "Allow the selected assistant to see a fresh photo.",
                     config.vision, { Icon(Icons.Camera, null, tint = accent) }) { enabled ->
                     view.store.update { it.copy(vision = enabled) }
                     if (!enabled) camera.disable()
                 }
-                Rule()
-                Detail(Icons.Voice, config.provider.label, "Change assistant") { open(ProvidersKey) }
             }
             Action("Manage glasses", primary = false) { open(DevicesKey) }
         } else {
-            Note("When you ask a visual question, Prism briefly opens the glasses camera and sends one photo and your question to ChatGPT. No phone camera, gallery or saved copy in Prism.")
-            if (linked != null) {
-                Group {
-                    Detail(Icons.Glasses, linked.name, "Linked to " + target?.name.orEmpty(), tint = accent)
-                    Rule()
-                    Detail(Icons.Close, "Turn off glasses camera", "Remove this link from Prism") { camera.disable() }
-                }
+            if (linked != null && linked.recipient != recipient) {
+                Note("This camera is linked for “" + linked.recipient.label + "” only. Choosing it again replaces that approval.")
             }
             when {
                 !remember(revision) { camera.installed() } -> {
                     Section("Camera access")
-                    Note("Bluetooth gives Prism audio only. No Meta AI connection was found on this phone. Voice still works with Prism alone.")
+                    Note(if (phone) "Photo preview needs Meta AI with Developer Mode. Bluetooth alone carries sound. A direct pairing uses a separate assistant in Prism."
+                        else "Bluetooth carries sound only. To use the glasses camera, connect Meta AI in Developer Mode or use an existing direct pairing.")
                     if (!saved.isNullOrEmpty() || canEnroll) {
-                        Note("Direct control can use the glasses camera independently. Switching control pauses Bluetooth hands-free.")
-                        Action("Review direct control", icon = Icons.Glasses) { open(DevicesKey) }
+                        Action("Review direct control", icon = Icons.Glasses) { open(ControllerKey) }
                     } else {
-                        Note("For camera access without another app, Prism needs an existing direct pairing backup. A new Bluetooth pairing cannot create one.")
-                        Detail(Icons.Glasses, "I have a pairing backup", "Import an existing owner pairing") { open(TransferKey) }
+                        Group { MenuRow(Icons.Archive, "I have a pairing backup") { open(TransferKey) } }
                     }
                 }
-                target == null -> Action("Choose your glasses", icon = Icons.Glasses) { open(BluetoothKey) }
                 !remember(revision) { Need.NEARBY.granted(context) } ->
                     Action("Allow Nearby devices", icon = Icons.Shield) { open(PhoneAccessKey) }
-                !account || route != Route.COMPANION -> {
-                    Note("Select ChatGPT and allow questions before linking your glasses camera.")
-                    Action("Set up ChatGPT", icon = Icons.Voice) { view.select(Provider.CHATGPT, open) }
+                target == null -> Action("Choose your glasses", icon = Icons.Glasses) { open(BluetoothKey) }
+                recipient == null || !phone && (!account || route != Route.COMPANION) -> {
+                    Note("Choose Gemini in Prism or ChatGPT to ask about photos by voice.")
+                    Action("Choose an assistant", icon = Icons.Voice) { open(ProvidersKey) }
                 }
-                !config.vision -> Action("Enable visual questions") { view.store.update { it.copy(vision = true) } }
-                else -> CameraApproval(camera, target, linked, revision, { revision++ })
+                !phone && !config.vision -> Action("Enable visual questions") { view.store.update { it.copy(vision = true) } }
+                else -> key(recipient) {
+                    CameraApproval(camera, target, linked?.takeIf { it.recipient == recipient }, recipient, revision, { revision++ })
+                }
             }
-            Note("Say “" + style.phrase + "” near your phone during hands-free mode. The glasses’ capture light stays under the device’s control.")
+            if (linked != null) {
+                Group { Detail(Icons.Close, "Turn off glasses camera", linked.name + " · " + linked.recipient.label) { camera.disable() } }
+            }
         }
     }
 }
 
 @Composable
 private fun CameraApproval(
-    camera: GlassesVision, pair: SavedHeadset, linked: CameraLink?, revision: Int, refresh: () -> Unit,
+    camera: GlassesVision, pair: SavedHeadset, linked: CameraLink?, recipient: PhotoRecipient, revision: Int, refresh: () -> Unit,
 ) {
     val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
@@ -209,7 +197,9 @@ private fun CameraApproval(
                     }
                     if (linked == null) {
                         Section("Choose your glasses camera")
-                        Note("Select the same pair as “" + pair.name + "”. This allows Prism to share one photo with ChatGPT each time you ask about your view.")
+                        Note("Select the same pair as “" + pair.name + "”. " + if (recipient == PhotoRecipient.PREVIEW)
+                            "Photos are for preview. Nothing is shared automatically."
+                        else "This allows Prism to send one photo to " + recipient.label + " for each visual question.")
                         if (choices.isEmpty()) Note("Put on your glasses and check their connection in Meta AI.")
                         for (device in choices) {
                             val title = if (choices.count { it.name == device.name } > 1)
@@ -219,7 +209,7 @@ private fun CameraApproval(
                                 message = ""
                                 scope.launch {
                                     try {
-                                        if (!camera.approve(pair, device)) message = "Connect the same glasses for media audio and camera access."
+                                        if (!camera.approve(pair, device, recipient)) message = "Connect the same glasses for media audio and camera access."
                                     } catch (cancel: CancellationException) {
                                         throw cancel
                                     } catch (_: Exception) {
@@ -230,7 +220,8 @@ private fun CameraApproval(
                             if (!device.connected) Note("Waiting for " + title + " to connect.")
                         }
                     } else if (choices.any { it.connected && it.id == linked.identifier }) {
-                        Note("Ready for visual questions", color = accent)
+                        if (recipient == PhotoRecipient.PREVIEW) ReviewPhoto(camera, pair, linked)
+                        else Note("Ready for visual questions with " + recipient.label, color = accent)
                     } else {
                         Note("Waiting for your linked glasses. Prism won’t use another camera.")
                     }

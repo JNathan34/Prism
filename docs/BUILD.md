@@ -72,7 +72,7 @@ This writes the installer and its SHA-256 checksum under `build/release`. A fres
 
 For subsequent builds, run `scripts/Build-Release.ps1` without switches. It compiles the ARM64 library, runs the Android tests and builds the release before signing. `-UseExistingBuild` skips compilation and assumes current outputs. `-IncludeSource` adds a matching source ZIP from a clean Git commit. It needs a Git checkout. A source archive without the Git metadata can still build and sign without this switch. Use `-Output` to choose the destination folder.
 
-The script checks the application ID, signature, 16 KB zip alignment and presence of the native WhatsApp and offline speech components. The release has code 5, version 0.5.0, minimum API level 31 and target API level 37. English Hands-free and standard English Talk use the bundled models. Talk in other languages depends on Android speech services. No provider tokens or Meta app setup credentials are needed to compile the default package.
+The script checks the application ID, signature, 16 KB zip alignment and presence of the native WhatsApp and offline speech components. The release has code 6, version 0.6.0, minimum API level 31 and target API level 37. English Hands-free and standard English Talk use the bundled models. Talk in other languages depends on Android speech services. No provider tokens or Meta app setup credentials are needed to compile the default package.
 
 ## Update
 

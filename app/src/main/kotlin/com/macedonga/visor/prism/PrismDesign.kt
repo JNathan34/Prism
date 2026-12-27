@@ -160,8 +160,9 @@ internal fun Detail(
 }
 
 @Composable
-internal fun Note(text: String, modifier: Modifier = Modifier, color: Color = Dim) {
-    Text(text, modifier, style = Visor.type.label, color = color, fontSize = 14.sp, lineHeight = 20.sp)
+internal fun Note(text: String, modifier: Modifier = Modifier, color: Color = Dim, center: Boolean = false) {
+    Text(text, modifier, style = Visor.type.label, color = color, fontSize = 14.sp, lineHeight = 20.sp,
+        textAlign = if (center) TextAlign.Center else TextAlign.Start)
 }
 
 @Composable

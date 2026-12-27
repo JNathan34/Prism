@@ -14,9 +14,16 @@ Run the commands in [Build](BUILD.md). Android results are in `app/build/reports
 - **WhatsApp**. Test inputs include spoken commands, fake notifications, duplicate and expired confirmation attempts, account changes and changed conversations. The Go tests exercise request validation, local device state, logout and offline cleanup. With CGO enabled they create and reopen an isolated store using the production SQLite driver. They do not sign in to WhatsApp or send a message.
 - **Installer**. Android Build Tools verify the package signature and zip alignment. Build scripts also check the expected native entry point. Prism uses RECEIVE_BOOT_COMPLETED to check whether to offer a resume notification after a restart. The receiver is disabled until opt-in. Boot never grants microphone access. The manifest restricts incoming Bluetooth events to a privileged system sender. There is no automated proof of real behaviour for the radio, headset firmware, Android speech provider, account sign-in, camera or network delivery.
 
-## Prism 0.5.0 test run
+## Prism 0.6.0 test run
 
-The [home screen](images/active.png), [setup checklist](images/permissions.png), [wake phrase](images/wake.png), [hands-free screen](images/armed-fixture.png), [waiting screen](images/auto-standby.png), [camera settings](images/glasses-camera.png) and [voice picker](images/voices.png) were rendered under Robolectric. The accounts, routes and connection states in these screenshots are simulated.
+The Windows host run passed all 198 app tests across 18 suites, including the optional speech tests. The Android instrumentation APK compiled. No real Google, Meta or ChatGPT account was used.
+
+- **Phone Gemini** tests cover explicit app launch, missing launcher, persistent mode selection, leaving an incomplete key setup, stopping a previous listener, microphone access and support for receiving images.
+- **Gemini in Prism** tests feed simulated wake events into the service, check a fresh image and streamed reply, and disconnect during a pending capture. A local fixture checks Google’s endpoint, model, headers and request body. Tests reject malformed images, revoke sharing during a reply and check that spoken errors never contain service text.
+- **Photo review** tests check the second tap, Android chooser and direct share, loss of foreground, discard, camera revocation, expiry and temporary read-only access. An older ChatGPT approval never grants Google or manual preview access.
+- **Device-only test** uses Meta’s mock glasses, a synthetic scene and a local response. The native camera session, share-provider byte stream and Gemini encoder test requires Android’s DataX library. It has not run on Windows.
+
+The [Gemini home screen](images/gemini-phone.png), [Gemini options](images/gemini.png), [Prism voice home](images/active.png), [setup checklist](images/permissions.png), [wake phrase](images/wake.png), [hands-free screen](images/armed-fixture.png), [waiting screen](images/auto-standby.png), [camera settings](images/glasses-camera.png) and [voice picker](images/voices.png) were rendered under Robolectric. The accounts, routes and connection states in these screenshots are simulated.
 
 ### Speech and connection checks
 
@@ -38,7 +45,7 @@ The service tests cover selecting a media route with the phone microphone, keepi
 
 ### Android verification limits
 
-An isolated ARM64 Android 13 runtime loaded Prism’s Android speech code, models and native library from a development APK. It detected a generated “Hey Jarvis” and transcribed “what am I looking at?” offline. The test supplied samples directly. The full software emulator repeatedly restarted its system services before instrumentation could run. The Android instrumentation APK compiled. The separate on-device camera test still needs a working Android environment.
+During 0.5.0 development, an isolated ARM64 Android 13 runtime loaded Prism’s Android speech code, models and native library from a development APK. It detected a generated “Hey Jarvis” and transcribed “what am I looking at?” offline. The test supplied samples directly. The full software emulator repeatedly restarted its system services before instrumentation could run. The Android instrumentation APK compiled. The separate on-device camera test still needs a working Android environment.
 
 No S24 Ultra or Wayfarers were connected. These tests cannot establish lock-screen reliability, Samsung audio routing, battery life, real speech latency, account access or photo capture on the glasses.
 
@@ -52,7 +59,11 @@ Use a non-sensitive test phrase and only a consenting recipient. Record the Andr
 
 | Check | Expected result |
 | --- | --- |
-| Upgrade | Install over 0.4.0. Confirm saved glasses, assistant and chosen voice are retained. Prior approval for the glasses mic must leave the phone mic off. Enable auto-listening once to approve the phone mic. |
+| Upgrade | Install over 0.5.0. Check saved glasses, voice, names, account and automatic-listening preference. Confirm an existing ChatGPT camera link needs separate approval for Gemini. On 0.4.0 a glasses-mic grant must leave the phone mic off until a fresh opt-in. |
+| Home | Check status, the main action and the four shortcuts with large text, landscape and a long name. Choose an assistant from Settings. |
+| Phone Gemini | Start Prism hands-free, then select phone Gemini. Check Prism’s voice service stops. Reconnect, resume and reboot. Try Voice Match with the S24 locked and unlocked. Check which microphone responds and where replies play. |
+| Manual photo | Select the preview option. Take and discard a harmless scene. Take a different picture and share with Gemini. Confirm only the reviewed picture reaches it. Test unavailable share support, revoked access, lock, disconnect and an expired preview. |
+| Gemini in Prism | Use your own AI Studio key. Decline sharing, then allow it. Check a regular reply and two different scenes using a separate camera link. Confirm no phone camera permission appears. |
 | Fresh install | No pairing, recording, provider sign-in or WhatsApp link starts automatically. |
 | Personalisation | Set a glasses name, change colour, pin four assistants, reorder the buttons and edit reply instructions. Reopen Prism and check the saved configuration. Discard a later change. Restore the original buttons. |
 | Voices | Preview all six voices. Try minimum and maximum speed. Assign separate voices to two assistants. Switch, interrupt an answer and disconnect mid-utterance. Verify nothing plays on phone speakers. |
@@ -80,13 +91,17 @@ Use a non-sensitive test phrase and only a consenting recipient. Record the Andr
 
 ## Where data goes
 
+**Phone Gemini** stops Prism’s listener and clears its automatic start grant. Google handles Voice Match, speech and account access independently. Prism can launch the installed app without extras. A standalone launcher and a JPEG receiver are checked separately. Settings in Google and Samsung determine whether a response plays in the glasses.
+
 **Listen on connect** is an optional foreground service that keeps a notification visible. The app saves a target address and a local approval token. Connecting the saved media device starts local wake detection with the phone mic. Disconnecting or pausing releases the mic, cancels the session and clears its short conversation history. Turn off revokes this choice. Taking off the glasses can leave them connected. Upgrading from 0.4.0 needs one fresh opt-in because the microphone has changed.
 
 **Hands-free** listens for the selected name locally. A two-second rolling buffer helps preserve the first words. After a hit, the beginning of the current utterance can be checked a second time in memory. General questions and up to five previous exchanges can go to the approved provider as text along with reply instructions. The one-minute test, clock, date and microphone check work locally. Supertonic 3 renders the English reply on the phone. A local follow-up can take a name, message or confirmation with a 12-second wait. Unrecognised follow-ups stay local. Nearby speech can trigger a question. Pause for privacy. For a manual session, Mute discards incoming samples. End that session to release the mic.
 
 **Standard Talk** uses the phone microphone. English uses bundled speech models. Other languages may use networked Android speech services. The approved assistant receives recognised questions and up to five recent Talk exchanges. Local WhatsApp and switching commands have priority. A misheard command could become a general question. Talk has no model-operated messaging tools.
 
-**Glasses camera** requires separate authorization. With approved Bluetooth glasses, only an explicit visual request to signed-in ChatGPT can open a camera session. Prism uses the Android toolkit’s experimental [standalone camera capture](https://github.com/meta/meta-wearables-dat-android/blob/main/plugins/mwdat-android/skills/camera-capture/SKILL.md) for this personal test build. It requests one still, closes the session and prepares a resized JPEG without the original metadata. It never starts a video stream for this action. The question and JPEG are sent separately from text history with storage disabled in the request. Prism does not write this picture to its gallery. Provider policies still apply. Disable access from Glasses camera. The optional phone camera permission in the original app is unrelated to this operation.
+**Glasses camera** needs separate approval for the pair and a single recipient. In Bluetooth mode an explicit visual request for Gemini in Prism or ChatGPT opens a short [standalone camera session](https://github.com/meta/meta-wearables-dat-android/blob/main/plugins/mwdat-android/skills/camera-capture/SKILL.md). Prism resizes and re-encodes the JPEG without the original metadata. The question and photo travel separately from text history, without tools or a video stream. ChatGPT requests specify storage off. Google’s API policies apply to Gemini. Prism never imports this photo into its gallery. Turn the link off under Glasses camera.
+
+**Manual preview** in phone Gemini mode captures on a tap and never calls the Gemini API. A second tap shares the JPEG with the resolved Gemini app or Android’s share panel. A private content provider serves one random URI with temporary read access for up to 90 seconds. The unshared preview expires in a minute or on pause, loss of access or discard. The receiving app controls its own copy.
 
 **Live** sends phone microphone audio to the chosen live provider after manual start. A muted live connection sends silence. End the session to close the connection. Provider charges, storage and retention policies vary.
 

@@ -58,6 +58,7 @@
 
     <!-- Speech recognisers and voices, and the SMS, media, map and music apps the glasses use. -->
     <queries>
+        <package android:name="com.google.android.apps.bard" />
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
         <intent>
@@ -227,6 +228,12 @@
                 <action android:name="com.macedonga.visor.action.LIVE_FRAMES" />
             </intent-filter>
         </service>
+
+        <provider
+            android:name=".prism.GlassesPhotoProvider"
+            android:authorities="${applicationId}.preview"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

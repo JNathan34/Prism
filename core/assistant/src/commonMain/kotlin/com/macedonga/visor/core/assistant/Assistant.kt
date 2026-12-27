@@ -1614,7 +1614,7 @@ class Assistant(
         val alwaysPhoto = options.alwaysPhoto
         val viewQuestion = withoutCustomWake(transcript.ifBlank { fallbackTranscript }).trim().replaceFirst(WAKE_WORD_START, "")
         val asksForView = VisualQuestion.matches(viewQuestion)
-        val directChatGpt = asksForView && options.provider == Provider.CHATGPT
+        val isolatedPhoto = asksForView && options.provider.acceptsGlassesQuestion
         // A general question during an explicit Live retains the Live context. A current-view
         // request always takes its own fresh photo.
         val live = if (options.vision && !asksForView) runCatching { liveFrame() }.getOrNull()?.let { modelJpeg(it) } else null
@@ -1680,7 +1680,7 @@ class Assistant(
                     if (!options.vision) return@withTimeout Reply("Visual questions are off. Enable them under Glasses camera in Prism.")
                     if (!permitted()) return@withTimeout Reply("Check the assistant and camera permissions in Prism.")
                     if (image == null) return@withTimeout Reply("I didn’t get a new photo from the glasses. Please try again.")
-                    if (directChatGpt) return@withTimeout brain.describe(viewQuestion, image, ::permitted)
+                    if (isolatedPhoto) return@withTimeout brain.describe(viewQuestion, image, ::permitted)
                 }
                 brain.answer(withoutCustomWake(transcript), spoken(l), pastOf(turn), image, note, glasses = glasses,
                     canEnd = interaction !in l.partnerTurns, capturePhoto = capturePhoto, cameraAction = cameraForTurn,
@@ -1690,7 +1690,7 @@ class Assistant(
             problem = error.why() + lanHint(error)
             Reply(fallback(spoken(l), error))
         } finally {
-            if (directChatGpt) image?.fill(0)
+            if (isolatedPhoto) image?.fill(0)
         }
         val text = reply.text
         val diaryText = text.ifEmpty { reply.actions.asAnswer() }

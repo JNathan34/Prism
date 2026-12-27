@@ -10,6 +10,11 @@ import android.net.Uri
 import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.macedonga.visor.core.assistant.AssistantConfigStore
+import com.macedonga.visor.core.assistant.Provider
+import com.macedonga.visor.core.assistant.QuickVoice
+import com.macedonga.visor.core.assistant.VoiceTransport
+import com.macedonga.visor.core.assistant.service
 import com.meta.wearable.dat.core.Wearables
 import com.meta.wearable.dat.core.types.LinkState
 import com.meta.wearable.dat.core.types.Permission
@@ -89,8 +94,28 @@ class AndroidAssistantTest {
             val result = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
             assertTrue(Color.blue(result.getPixel(result.width / 2, result.height / 2)) > 200)
             assertTrue(Color.red(result.getPixel(result.width / 2, result.height / 2)) < 50)
-            jpeg.fill(0)
-            Log.i("PrismCheck", "Mock camera returned the selected test scene")
+            try {
+                val uri = PhotoShare.offer(app, jpeg)
+                val replay = app.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                assertArrayEquals(jpeg, replay)
+                val store = AssistantConfigStore(app.getSharedPreferences("prism-instrumentation-only", Context.MODE_PRIVATE))
+                store.update { it.copy(provider = Provider.GEMINI, apiKey = "android-fixture", vision = true, enabled = true, model = "") }
+                store.answer(store.config.value.service, true)
+                val voice = QuickVoice(store, null, VoiceTransport { _, _, bytes, read ->
+                    val messages = org.json.JSONObject(bytes.decodeToString()).getJSONArray("messages")
+                    val content = messages.getJSONObject(1).getJSONArray("content")
+                    val path = content.getJSONObject(1).getJSONObject("image_url").getString("url")
+                    assertArrayEquals(jpeg, android.util.Base64.decode(path.substringAfter(","), android.util.Base64.DEFAULT))
+                    val response = ArrayDeque(listOf("""data: {"choices":[{"delta":{"content":"Blue."}}]}""", "data: [DONE]"))
+                    read(200) { response.removeFirstOrNull() }
+                })
+                assertEquals("Blue.", voice.describe("What am I looking at?", jpeg, { true }) {})
+            } finally {
+                jpeg.fill(0)
+                PhotoShare.clear()
+                app.deleteSharedPreferences("prism-instrumentation-only")
+            }
+            Log.i("PrismCheck", "Mock glasses photo passed through the share provider and Gemini encoder")
             glasses.doff()
             glasses.fold()
             glasses.powerOff()

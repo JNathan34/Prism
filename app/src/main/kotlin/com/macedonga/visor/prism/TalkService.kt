@@ -77,6 +77,10 @@ class TalkController @Inject constructor(@ApplicationContext private val context
 
     fun start(source: AudioChoice, live: Boolean, wake: WakeDuration? = null) {
         if (current.value.active || stopping) return
+        if (savedRoute(context) == Route.PHONE_GEMINI) {
+            ended("Gemini on your phone handles voice. Prism’s mic is off.")
+            return
+        }
         if (wake != null && (!source.bluetooth || live || !wake.worksIn(savedRoute(context)) ||
                 !canShowVoice(context))) {
             ended("Select Bluetooth audio and allow Prism voice notifications.")

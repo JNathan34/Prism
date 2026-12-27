@@ -36,6 +36,7 @@ class TalkTile : TileService() {
         tile.label = getString(R.string.prism_talk)
         val wake = getSharedPreferences("quick_talk", Context.MODE_PRIVATE).contains("wake")
         tile.subtitle = when {
+            savedRoute(this) == Route.PHONE_GEMINI -> if (geminiLauncher() != null) "Open Gemini" else "Gemini settings"
             talk.state.value.automatic -> "Turn off auto-listening"
             active -> "End conversation"
             wake -> Personalisation.read(this).phrase
@@ -84,7 +85,12 @@ class TileTalkActivity : ComponentActivity() {
         if (handled) return
         handled = true
         val config = store.config.value
-        if (!talk.state.value.active && savedRoute(this) != Route.META && config.enabled &&
+        if (savedRoute(this) == Route.PHONE_GEMINI) {
+            if (openPhoneGemini()) {
+                finish()
+                return
+            }
+        } else if (!talk.state.value.active && savedRoute(this) != Route.META && config.enabled &&
             config.readyForVoice && store.allows(config.service) && allows(Manifest.permission.RECORD_AUDIO) &&
             allows(Manifest.permission.BLUETOOTH_CONNECT)) {
             val prefs = getSharedPreferences("quick_talk", Context.MODE_PRIVATE)

@@ -297,8 +297,7 @@ class Brain(
 
     /** This explicit glasses request has no action tools, earlier photos or model-supplied camera calls. */
     internal suspend fun describe(question: String, jpeg: ByteArray, permitted: () -> Boolean): Reply {
-        val plan = chatGpt as? ChatGptPlan ?: error("Sign in to ChatGPT in Prism first.")
-        return Reply(QuickVoice(store, plan).describe(question, jpeg, permitted) { })
+        return Reply(QuickVoice(store, chatGpt as? VoicePlan).describe(question, jpeg, permitted) { })
     }
 
     private fun ready(): AssistantConfig =

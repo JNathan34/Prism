@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** The wake-word session and phone audio are independent. Never acquire the former on first launch. */
-enum class Route { META, COMPANION, DIRECT }
+enum class Route { META, COMPANION, DIRECT, PHONE_GEMINI }
 
 val Provider.label: String get() = when (this) {
     Provider.OPENAI_COMPATIBLE -> "Custom server"
@@ -56,7 +56,7 @@ class PrismMode @Inject constructor(
     val route = current.asStateFlow()
 
     fun selectProvider(provider: Provider) {
-        if (current.value == Route.META) remember(Route.COMPANION)
+        if (current.value == Route.META || current.value == Route.PHONE_GEMINI) remember(Route.COMPANION)
         store.useAssistant(provider)
     }
 
@@ -79,6 +79,7 @@ class PrismMode @Inject constructor(
     }
 
     private fun remember(next: Route) {
+        if (next != current.value) PhotoShare.clear()
         if (next != Route.COMPANION) AutoListen(context).clear()
         context.getSharedPreferences(BOOK, Context.MODE_PRIVATE).edit().putString(KEY, next.name).apply()
         current.value = next

@@ -12,8 +12,26 @@ fun interface VoicePlan {
     suspend fun spoken(body: JSONObject, checkTurn: () -> Unit, delta: (String) -> Unit): JSONObject
 }
 
+/** The request is sent only to the currently approved API. Its implementation refuses redirects. */
+fun interface VoiceTransport {
+    suspend fun post(
+        url: String, headers: Map<String, String>, body: ByteArray,
+        read: suspend (status: Int, next: suspend () -> String?) -> Unit,
+    )
+}
+
+private val voiceTransport = VoiceTransport { url, headers, body, read ->
+    httpLines(url, headers, body, 5500, 22000, read)
+}
+
+val Provider.acceptsGlassesQuestion: Boolean
+    get() = this == Provider.CHATGPT || this == Provider.GEMINI
+
 /** Short phone and Bluetooth turns. A single approved glasses photo is isolated from the conversation. */
-class QuickVoice(private val store: AssistantConfigStore, private val plan: VoicePlan) {
+class QuickVoice(
+    private val store: AssistantConfigStore, private val plan: VoicePlan?,
+    private val transport: VoiceTransport = voiceTransport,
+) {
     suspend fun answer(
         question: String, history: List<Exchange>, onText: (String) -> Unit,
     ): String = ask(question, history, null, null, onText)
@@ -32,7 +50,7 @@ class QuickVoice(private val store: AssistantConfigStore, private val plan: Voic
         fun checkTurn() {
             if (!store.allows(c.service)) throw NotAllowed(c.service)
             check(store.config.value == c) { "Assistant settings changed." }
-            if (photo != null) check(c.vision && c.provider == Provider.CHATGPT && permitted?.invoke() == true) {
+            if (photo != null) check(c.vision && c.provider.acceptsGlassesQuestion && permitted?.invoke() == true) {
                 "The glasses no longer have permission to share a photo."
             }
         }
@@ -59,12 +77,14 @@ class QuickVoice(private val store: AssistantConfigStore, private val plan: Voic
             line("assistant", turn.answer)
         }
         if (photo == null) line("user", question)
-        else messages.put(glassesInput(question, photo))
-        val request = JSONObject().put("model", c.answerModel).put("stream", true)
+        else messages.put(glassesInput(question, photo, c.provider))
+        val model = if (c.provider == Provider.GEMINI) c.answerModel.removePrefix("models/") else c.answerModel
+        val request = JSONObject().put("model", model).put("stream", true)
         val full = StringBuilder()
         val job = currentCoroutineContext()
         fun append(part: String) {
             job.ensureActive()
+            if (photo != null) checkTurn()
             if (part.isBlank() && full.isEmpty()) return
             check(full.length + part.length <= 24000) { "Voice response too long." }
             full.append(part)
@@ -73,7 +93,8 @@ class QuickVoice(private val store: AssistantConfigStore, private val plan: Voic
         if (signedIn) {
             request.put("input", messages).put("instructions", system).put("store", false)
             // Use the plan's own Responses endpoint and permissions. Never send its token to another API.
-            val response = plan.spoken(request, ::checkTurn, ::append)
+            checkTurn()
+            val response = checkNotNull(plan) { "not signed in to ChatGPT" }.spoken(request, ::checkTurn, ::append)
             if (full.isEmpty()) {
                 val text = response.optJSONArray("output")?.objects().orEmpty()
                     .flatMap { it.optJSONArray("content")?.objects().orEmpty() }
@@ -88,43 +109,64 @@ class QuickVoice(private val store: AssistantConfigStore, private val plan: Voic
             val auth = if (claude) anthropicHeaders(c.apiKey) else bearerHeaders(c.apiKey)
             request.put("messages", messages)
             if (claude) request.put("max_tokens", 500).put("system", system)
-            job.ensureActive()
-            checkTurn()
-            httpLines(base + path, auth + mapOf("Content-Type" to "application/json", "Accept" to "text/event-stream"),
-                request.toString().encodeToByteArray(), 5500, 22000) { status, next ->
-                if (status !in 200..299) throw ModelRefused(status, "Voice request declined", refusalOf(status, ""))
-                while (true) {
-                    job.ensureActive()
-                    val raw = next() ?: break
-                    if (!raw.startsWith("data:") && !raw.startsWith("{")) continue
-                    val value = raw.removePrefix("data:").trim()
-                    if (value == "[DONE]") break
-                    val event = runCatching { JSONObject(value) }.getOrNull() ?: continue
-                    check(!event.has("error")) { "The provider stopped the response." }
-                    if (claude) {
-                        if (event.optString("type") == "message_stop") break
-                        val delta = event.optJSONObject("delta")
-                        if (delta?.optString("type") == "text_delta") append(delta.optString("text"))
-                    } else {
-                        val choice = event.optJSONArray("choices")?.optJSONObject(0) ?: continue
-                        val content = choice.optJSONObject("delta") ?: choice.optJSONObject("message")
-                        if (content != null && !content.isNull("content")) append(content.optString("content"))
-                        if (!choice.isNull("finish_reason") && choice.optString("finish_reason").isNotBlank()) break
+            val payload = request.toString().encodeToByteArray()
+            try {
+                job.ensureActive()
+                checkTurn()
+                val headers = auth + mapOf("Content-Type" to "application/json", "Accept" to "text/event-stream")
+                transport.post(base + path, headers, payload) { status, next ->
+                    if (status !in 200..299) {
+                        // Gemini can report an invalid key as a 400. Never expose server text in a spoken error.
+                        val reason = if (c.provider == Provider.GEMINI && status == 400) buildString {
+                            for (i in 1..8) {
+                                val part = next() ?: break
+                                this.append(part.take(1024))
+                                if (length >= 2048 || "message" in part) break
+                            }
+                        } else ""
+                        throw ModelRefused(status, "Voice request declined", refusalOf(status, reason))
+                    }
+                    while (true) {
+                        job.ensureActive()
+                        val raw = next() ?: break
+                        if (!raw.startsWith("data:") && !raw.startsWith("{")) continue
+                        val value = raw.removePrefix("data:").trim()
+                        if (value == "[DONE]") break
+                        val event = runCatching { JSONObject(value) }.getOrNull() ?: continue
+                        check(!event.has("error")) { "The provider stopped the response." }
+                        if (claude) {
+                            if (event.optString("type") == "message_stop") break
+                            val delta = event.optJSONObject("delta")
+                            if (delta?.optString("type") == "text_delta") append(delta.optString("text"))
+                        } else {
+                            val choice = event.optJSONArray("choices")?.optJSONObject(0) ?: continue
+                            val content = choice.optJSONObject("delta") ?: choice.optJSONObject("message")
+                            if (content != null && !content.isNull("content")) append(content.optString("content"))
+                            if (!choice.isNull("finish_reason") && choice.optString("finish_reason").isNotBlank()) break
+                        }
                     }
                 }
+            } finally {
+                payload.fill(0)
             }
         }
+        checkTurn()
         full.toString().trim().also { check(it.isNotEmpty()) { "No spoken answer came back." } }
     }
 }
 
 /** No file path, image metadata fields or earlier image enters this payload. */
-internal fun glassesInput(question: String, jpeg: ByteArray): JSONObject {
+internal fun glassesInput(question: String, jpeg: ByteArray, provider: Provider = Provider.CHATGPT): JSONObject {
+    require(provider.acceptsGlassesQuestion)
     require(VisualQuestion.matches(question))
     require(jpeg.size in 4..4_194_304 && jpeg[0] == 0xff.toByte() && jpeg[1] == 0xd8.toByte() &&
         jpeg[jpeg.lastIndex - 1] == 0xff.toByte() && jpeg.last() == 0xd9.toByte())
-    val content = JSONArray()
+    val uri = "data:image/jpeg;base64," + Base64.encode(jpeg)
+    val content = if (provider == Provider.GEMINI) JSONArray()
+        .put(JSONObject().put("type", "text").put("text", question))
+        .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", uri)))
+    else JSONArray()
         .put(JSONObject().put("type", "input_text").put("text", question))
-        .put(JSONObject().put("type", "input_image").put("image_url", "data:image/jpeg;base64," + Base64.encode(jpeg)))
+        .put(JSONObject().put("type", "input_image").put("image_url", uri))
     return JSONObject().put("role", "user").put("content", content)
 }

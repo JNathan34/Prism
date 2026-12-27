@@ -22,8 +22,8 @@ import com.meta.wearable.dat.core.Wearables
 import com.meta.wearable.dat.core.types.Permission
 import com.meta.wearable.dat.core.types.PermissionStatus
 import com.meta.wearable.dat.mockdevice.MockDeviceKit
-import java.io.File
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,16 +62,43 @@ class GlassesVisionTest {
             .putString("device", pair.address).putString("camera", "cam-a").commit()
         val stored = GlassesVision(app, headset)
         assertNotNull(stored.approvedFor(pair))
+        assertEquals(PhotoRecipient.CHATGPT, stored.approvedFor(pair)?.recipient)
         assertNull(stored.approvedFor(pair.copy(address = "AA:BB:CC:44:55:66")))
         val source = AudioChoice(11, pair.name, true, pair.address)
         runBlocking {
-            val problem = runCatching { stored.lens.take(source.copy(bluetooth = false)) { true } }.exceptionOrNull()
+            val problem = runCatching { stored.lens.take(source.copy(bluetooth = false), PhotoRecipient.CHATGPT) { true } }.exceptionOrNull()
             assertEquals(CAMERA_SETUP, (problem as CameraProblem).spoken)
         }
         headset.save("AA:BB:CC:44:55:66", pair.name)
         headset.save(pair.address, pair.name)
         assertNull(stored.approvedFor(pair))
         assertNull(GlassesVision(app, headset).approvedFor(pair))
+    }
+
+    @Test fun cameraApprovalNeverFollowsTheUserToANewRecipientOrAnUnknownMode() {
+        headset.save(pair.address, pair.name)
+        val prefs = app.getSharedPreferences("prism_glasses_camera", Context.MODE_PRIVATE)
+        prefs.edit().putString("device", pair.address).putString("camera", "cam-a").commit()
+        val src = AudioChoice(11, pair.name, true, pair.address)
+        for (old in listOf(null, "GEMINI", "PREVIEW", "UNKNOWN")) {
+            if (old != null) prefs.edit().putString("recipient", old).commit()
+            val stored = GlassesVision(app, headset)
+            val permitted = if (old == null) PhotoRecipient.CHATGPT else PhotoRecipient.entries.find { it.name == old }
+            assertEquals(permitted, stored.approvedFor(pair)?.recipient)
+            for (target in PhotoRecipient.entries.filter { it != permitted }) {
+                var started = false
+                val problem = runBlocking {
+                    runCatching { stored.lens.take(src, target) { started = true; true } }.exceptionOrNull()
+                }
+                assertTrue(problem is CameraProblem)
+                assertFalse(started)
+            }
+        }
+        assertTrue(PhotoRecipient.PREVIEW.allowedIn(Route.PHONE_GEMINI))
+        assertFalse(PhotoRecipient.GEMINI.allowedIn(Route.PHONE_GEMINI))
+        assertTrue(PhotoRecipient.GEMINI.allowedIn(Route.COMPANION))
+        assertFalse(PhotoRecipient.PREVIEW.allowedIn(Route.COMPANION))
+        assertFalse(PhotoRecipient.entries.any { it.allowedIn(Route.META) || it.allowedIn(Route.DIRECT) })
     }
 
     @Test fun neverRotateOrChangeSdkOwnedPixelsAndLimitJpegSize() {
@@ -155,14 +182,14 @@ class GlassesVisionTest {
                 kit.permissions.set(Permission.CAMERA, PermissionStatus.Denied)
                 assertEquals(CameraAccess.OFFLINE, camera.access())
                 val selected = CameraDevice("unpaired", pair.name, true)
-                assertFalse(camera.approve(pair, selected))
+                assertFalse(camera.approve(pair, selected, PhotoRecipient.CHATGPT))
                 kit.permissions.set(Permission.CAMERA, PermissionStatus.Granted)
                 // A permission preset is not proof that a camera exists.
                 assertEquals(CameraAccess.OFFLINE, camera.access())
-                assertFalse(camera.approve(pair, selected))
+                assertFalse(camera.approve(pair, selected, PhotoRecipient.CHATGPT))
                 assertTrue(camera.devices().isEmpty())
                 assertNull(camera.approvedFor(pair))
-                val failure = runCatching { camera.lens.take(source) { true } }.exceptionOrNull()
+                val failure = runCatching { camera.lens.take(source, PhotoRecipient.CHATGPT) { true } }.exceptionOrNull()
                 assertEquals(CAMERA_SETUP, (failure as CameraProblem).spoken)
             }
         } finally {

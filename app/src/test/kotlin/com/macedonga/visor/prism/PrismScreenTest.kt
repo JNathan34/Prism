@@ -34,16 +34,14 @@ class PrismScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private var current by mutableStateOf(HomeState(Route.META, null, false, false, null, false, false, false))
     private var opened: NavKey? = null
-    private var primary = false
+    private var primary: HomeAction? = null
 
     private fun home(scale: Float = 1f) {
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) {
                 VisorTheme {
-                    PrismHome(current, { provider ->
-                        current = current.copy(route = Route.COMPANION, selected = provider, ready = true)
-                    }, { opened = it }, { primary = true })
+                    PrismHome(current, { opened = it }) { primary = it }
                 }
             }
         }
@@ -58,33 +56,32 @@ class PrismScreenTest {
         assertTrue(bitmap.width > 300 && bitmap.height > 300)
     }
 
-    @Test fun assistantAndNavigation() {
+    @Test fun oneActionAndNoProviderPickerOnHome() {
         home()
-        compose.onNodeWithText("ChatGPT").assertIsSelected()
-        compose.onNodeWithText("Set up Prism").assertIsDisplayed()
+        listOf("ChatGPT", "Gemini", "Meta AI", "All assistants", "Voice and speed").forEach {
+            compose.onNodeWithText(it).assertDoesNotExist()
+        }
         picture("home")
-        compose.onNodeWithText("ChatGPT").performClick()
-        compose.onNodeWithText("ChatGPT").assertIsSelected()
-        compose.onNodeWithText("Continue setup").assertIsDisplayed().performClick()
-        assertTrue(primary)
-        picture("chatgpt")
+        compose.onNodeWithText("Set up Prism").assertIsDisplayed().performClick()
+        assertEquals(HomeAction.SETUP, primary)
         compose.runOnIdle {
-            current = current.copy(calling = true, savedBluetooth = true, connected = true, handsFree = true,
+            current = current.copy(route = Route.COMPANION, selected = Provider.CHATGPT, ready = true,
+                calling = true, savedBluetooth = true, connected = true, handsFree = true,
                 automatic = true, phase = VoicePhase.ARMED, permissions = true)
         }
         compose.onNodeWithText("Say “Hey Jarvis”").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Pause listening").assertIsDisplayed()
-        compose.onNodeWithText("Voice and speed").assertIsDisplayed()
         picture("active")
-        compose.onNodeWithText("Meta AI").performClick().assertIsSelected()
-        compose.onNodeWithText("Meta AI · Iris · Phone mic").assertIsDisplayed()
+        compose.onNodeWithText("Pause listening").assertIsDisplayed().performClick()
+        assertEquals(HomeAction.PAUSE, primary)
+        compose.runOnIdle { current = current.copy(paused = true) }
+        compose.onNodeWithText("Listening paused").assertIsDisplayed()
+        compose.onNodeWithText("Resume listening").assertIsDisplayed().performClick()
+        assertEquals(HomeAction.RESUME, primary)
         compose.runOnIdle {
-            current = current.copy(calling = false, handsFree = false, automatic = false, phase = VoicePhase.IDLE)
+            current = current.copy(calling = false, handsFree = false, automatic = false, phase = VoicePhase.IDLE, paused = false)
         }
         compose.onNodeWithText("WhatsApp").performClick()
         assertEquals(MessagesKey, opened)
-        compose.onNodeWithText("All assistants").performClick()
-        assertEquals(ProvidersKey, opened)
         compose.onNodeWithContentDescription("Settings").performClick()
         assertEquals(OptionsKey, opened)
         compose.runOnIdle { current = current.copy(route = Route.DIRECT, connected = true, battery = 82L, hasPair = true) }
@@ -92,6 +89,24 @@ class PrismScreenTest {
         compose.onNodeWithText("Glasses").performClick()
         assertEquals(com.macedonga.visor.HomeKey, opened)
         picture("direct-fixture")
+    }
+
+    @Test fun phoneGeminiHomeShowsTheExistingPhoneWakePhraseAndNoPrismListeningControls() {
+        current = current.copy(route = Route.PHONE_GEMINI, selected = Provider.GEMINI, ready = true,
+            savedBluetooth = true, connected = true, permissions = true, launcher = true)
+        home()
+        compose.onNodeWithText("Say “Hey Google”").assertIsDisplayed()
+        compose.onNodeWithText("Pause listening").assertDoesNotExist()
+        picture("gemini-phone")
+        compose.onNodeWithText("Open Gemini").assertIsDisplayed().performClick()
+        assertEquals(HomeAction.GEMINI, primary)
+        compose.runOnIdle { current = current.copy(launcher = false) }
+        compose.onNodeWithText("Gemini settings").performClick()
+        assertEquals(HomeAction.GOOGLE_SETTINGS, primary)
+        compose.runOnIdle { current = current.copy(connected = false) }
+        compose.onNodeWithText("Waiting for glasses").assertIsDisplayed()
+        compose.onNodeWithText("Check connection").performClick()
+        assertEquals(HomeAction.DEVICE, primary)
     }
 
     @Test @Config(qualifiers = "w375dp-h730dp-port-xhdpi")
@@ -104,16 +119,18 @@ class PrismScreenTest {
     @Test @Config(qualifiers = "w800dp-h375dp-land-xhdpi")
     fun landscape() {
         home()
-        compose.onNodeWithText("Claude").performScrollTo().performClick()
-        compose.onNodeWithText("Continue setup").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
+        compose.onNodeWithText("Set up Prism").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(HomeAction.SETUP, primary)
         picture("landscape")
     }
 
     @Test @Config(qualifiers = "w375dp-h760dp-port-xhdpi")
     fun largeType() {
         home(2f)
-        compose.onNodeWithText("Gemini").performScrollTo().performClick()
-        compose.onNodeWithText("Continue setup").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
+        compose.onNodeWithText("Set up Prism").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(HomeAction.SETUP, primary)
         compose.onNodeWithText("WhatsApp").assertIsDisplayed()
         picture("large-type")
     }

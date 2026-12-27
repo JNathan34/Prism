@@ -50,11 +50,15 @@ function Add-PrismSection([string]$Content, [string]$Heading, [string]$Before) {
     $Content.Insert($index, $Before)
 }
 
-$heroShots = (Get-PrismFigure 'active' 'Ready for “Hey Jarvis”') + (Get-PrismFigure 'permissions' 'Voice setup in one place')
+$heroShots = (Get-PrismFigure 'gemini-phone' 'Home with phone Gemini') + (Get-PrismFigure 'gemini' 'Choose how Gemini answers')
+$setup = (Get-PrismFigure 'settings' 'Open Settings, then Assistant') + (Get-PrismFigure 'permissions' 'Start with Bluetooth')
+$google = (Get-PrismFigure 'gemini-settings' 'Google handles your wake phrase') + (Get-PrismFigure 'gemini-camera' 'Review camera access')
 $monitor = (Get-PrismFigure 'armed-fixture' 'Listening for the wake phrase') + (Get-PrismFigure 'auto-standby' 'Disconnected, mic off')
 $wake = (Get-PrismFigure 'wake' 'Choose a wake name') + (Get-PrismFigure 'auto-setup' 'Enable auto-listening')
 $camera = (Get-PrismFigure 'glasses' 'Glasses settings') + (Get-PrismFigure 'glasses-camera' 'Check camera access')
 $personal = (Get-PrismFigure 'customise' 'Choose a look') + (Get-PrismFigure 'buttons' 'Pick your four buttons')
+$body = Add-PrismSection $body 'phone-gemini' ('<div class="shots">' + $setup + '</div>')
+$body = Add-PrismSection $body 'gemini-in-prism' ('<div class="shots">' + $google + '</div>')
 $body = Add-PrismSection $body 'listen-on-connect' ('<div class="shots">' + $wake + '</div>')
 $body = Add-PrismSection $body 'check-the-voice' ('<div class="shots">' + $monitor + '</div>')
 $body = Add-PrismSection $body 'choose-a-voice' ('<div class="shots">' + $camera + '</div>')
@@ -135,20 +139,20 @@ footer{border-top:1px solid var(--line);border-bottom:0;margin-top:2.5rem}
 <section class="hero">
 <div>
 <div class="kicker">RAY-BAN META &nbsp; · &nbsp; WAYFARER GEN 2</div>
-<h1>Put them on.<br>Say “Hey Jarvis”.</h1>
-<p>Your phone listens for your wake phrase. Your Wayfarers play replies over Bluetooth media. Your phone’s assistant stays the same.</p>
+<h1>Gemini and your<br>Wayfarers</h1>
+<p>Keep “Hey Google” on your S24 Ultra, or set up Prism to answer questions about what you see.</p>
 <ol class="steps">
-<li>Install over your existing Prism or start fresh. Open <strong>Setup &amp; permissions</strong> and allow voice access.</li>
-<li>Select the glasses under <strong>Connected for media</strong>. Connect ChatGPT or choose another assistant.</li>
-<li>Tap <strong>Enable auto-listening</strong> once, including after upgrading from 0.4.0. Near your phone, say <strong>“Hey Jarvis, can you hear me?”</strong></li>
+<li>Install Prism and choose your glasses in Samsung’s <strong>Media output</strong>.</li>
+<li>Open <strong>Settings → Assistant → Gemini</strong> in Prism.</li>
+<li>Choose <strong>Use phone Gemini</strong>. Say <strong>“Hey Google”</strong> near your phone. Your existing account handles the rest.</li>
 </ol>
-<p class="note"><strong>Use Pause for privacy.</strong> The mic turns off on disconnection. Taking the glasses off may leave them connected. After a phone restart, tap <strong>Resume listening</strong> if prompted.</p>
+<p class="note"><strong>For hands-free photos</strong>, follow <a href="#gemini-in-prism">Gemini in Prism</a>. You’ll need a Google AI Studio key and a linked glasses camera. The frames control the indicator light.</p>
 </div>
 <div class="shots">__HOME__</div>
 </section>
 <article>
 <nav aria-label="Setup topics">
-<a href="#pair-the-glasses">Pair glasses</a><a href="#say-hey-jarvis-to-chatgpt">ChatGPT</a><a href="#listen-on-connect">Auto-start</a><a href="#check-the-voice">Voice help</a><a href="#glasses-camera">Camera</a><a href="#choose-a-voice">Listen to voices</a><a href="#make-it-yours">Customise</a><a href="#assistants-and-billing">Assistants</a><a href="#whatsapp">WhatsApp</a><a href="#optional-direct-control">Direct control</a>
+<a href="#pair-the-glasses">Pair glasses</a><a href="#phone-gemini">Phone Gemini</a><a href="#gemini-in-prism">Gemini in Prism</a><a href="#say-hey-jarvis-to-chatgpt">ChatGPT</a><a href="#listen-on-connect">Auto-start</a><a href="#check-the-voice">Voice help</a><a href="#glasses-camera">Camera</a><a href="#choose-a-voice">Listen to voices</a><a href="#make-it-yours">Customise</a><a href="#assistants-and-billing">Assistants</a><a href="#whatsapp">WhatsApp</a><a href="#optional-direct-control">Direct control</a>
 </nav>
 __BODY__
 </article>

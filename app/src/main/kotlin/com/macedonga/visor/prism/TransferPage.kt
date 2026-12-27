@@ -42,9 +42,9 @@ internal fun TransferPage(view: PrismViewModel, back: () -> Unit) {
         val bundle = preview
         when {
             saved -> {
-                Detail(Icons.Check, "Pairing saved", "Choose Connect directly in Glasses when you are ready.", Mint)
+                Detail(Icons.Check, "Pairing saved", "When you’re ready, open Glasses, then Direct control.", Mint)
                 Note("Remove the temporary backup from your phone and its recycle bin once you no longer need it. It may contain account keys.")
-                Action("Back to glasses", icon = Icons.Glasses, onClick = back)
+                Action("Done", icon = Icons.Glasses, onClick = back)
             }
             !pairs.isNullOrEmpty() -> {
                 Detail(Icons.Glasses, "Already paired", "A transfer can’t replace an existing pairing. Manage the saved glasses first.")
