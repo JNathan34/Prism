@@ -1,10 +1,12 @@
-# Prism 0.2.0 on the Galaxy S24 Ultra
+# Prism 0.3.0 on the Galaxy S24 Ultra
 
 **No Visor installation or backup is required for Bluetooth, “Hey Meta”, ChatGPT or WhatsApp.** Your phone recognises the phrase while you run a hands-free session. The glasses keep their original firmware.
 
+**Already paired and signed in?** Open **Glasses → Hands-free → Listen on connect → Turn on**. Keep the ongoing notification. Wait for the ready tone each time the glasses connect. [How this works](#listen-on-connect)
+
 ## Pair the glasses
 
-1. Copy **Prism-0.2.0.apk** to the phone and open it in My Files. Install over 0.1.0 to keep your settings. If prompted, grant temporary installer permission to that file manager and remove it afterwards. Respect device management and protection warnings. No root, factory reset or USB debugging is needed.
+1. Copy **Prism-0.3.0.apk** to the phone and open it in My Files. Install over Prism 0.1.0 or 0.2.0 to keep your settings. Automatic listening is off until you turn it on. If prompted, grant temporary installer permission to that file manager and remove it afterwards. Respect device management and protection warnings. No root, factory reset or USB debugging is needed.
 2. Choose **Pair glasses with Prism**. Allow Nearby devices. If the glasses already work with your phone, turn them on and select them under **Connected for calls**. Keep your existing pairing.
 3. For a new connection, power on the glasses and put them in the open charging case. Hold the button on the back for about five seconds until the light flashes blue. Tap **Search nearby** if a scan is not running. Choose the glasses you recognise and accept Android’s pairing prompt. Take the glasses out and put them on.
 4. If Prism says **Waiting for call audio**, open **Bluetooth settings**. On Samsung, tap the gear beside the glasses and enable **Calls** and **Audio**. Return to Prism and select their connected audio device. The Bluetooth call address can differ from the pairing address. If Android hides the address, disconnect any other Bluetooth headsets and select the glasses again after leaving the screen or granting permissions. This choice lasts one session.
@@ -15,11 +17,30 @@
 1. Open **Glasses → Hands-free**. To avoid two replies, turn off Meta’s own wake phrase in Meta AI. Prism cannot change that setting for you. End any calls or other voice sessions.
 2. For a first check, tap **Test “Hey Meta” offline**, grant microphone and notification permissions if prompted, then tap the test again. Wait for the ready tone. Say **“Hey Meta, can you hear me?”** Check the words on the screen and the spoken reply through your glasses. The one-minute test needs no account and cannot send a message. If prompted, install an offline English voice in Android’s text-to-speech settings.
 3. Tap **ChatGPT → Sign in with ChatGPT**. Sign in on OpenAI’s page and approve plan sharing if offered. Switch back to Prism if the browser stays on a completion page. Review the sharing prompt and let the models load. Choose **Use on glasses**.
-4. Select **30 min**, **1 hour** or **Until stopped**. Grant the microphone and notification permissions if needed, then tap **Start listening**. Wait for the tone or the **Say “Hey Meta”** screen. You can lock the phone.
-5. Try **“Hey Meta, what’s the capital of France?”** You can also say just **“Hey Meta”**, wait for the tone, then ask. Speak English. Use the phrase again for each new question. For messages, see [WhatsApp](#whatsapp) below.
-6. Use **Mute**, **Interrupt** or **End session**. To stop from the glasses, say **“Hey Meta, stop listening.”** You can also end from the notification. To return to the original assistant, stop Prism, choose **Meta AI** and switch the native wake phrase back on.
+4. Return to **Glasses → Hands-free**. Choose **Listen on connect** for automatic use. Grant microphone and notification access if prompted, then select the row again and tap **Turn on**. For one manual session instead, select **30 min**, **1 hour** or **Until stopped** and tap **Start listening**.
+5. Wait for the tone or the **Say “Hey Meta”** screen. Lock your phone. Try **“Hey Meta, what’s the capital of France?”** You can also say just **“Hey Meta”**, wait for the tone, then ask. Speak English. Use the phrase again for each new question. For messages, see [WhatsApp](#whatsapp) below.
+6. To stop from the glasses, say **“Hey Meta, stop listening.”** This also turns off automatic listening. To return to the original assistant, stop Prism, choose **Meta AI** and switch the native wake phrase back on.
 
-The glasses’ call microphone stays open during a session. This uses extra battery and can pause music. Stop before testing native media and calling features. A call, disconnection, disabled notification or change of controller can end a session. Prism does not automatically reopen a microphone after a reboot or disconnect.
+### Listen on connect
+
+Prism starts a visible background service when you tap **Turn on**. You can put the phone away, lock it or swipe Prism out of Recents. Keep the voice notification. It tells you when the mic is active. You do not need to make Prism the phone’s default assistant.
+
+| What you do | What Prism does |
+| --- | --- |
+| Connect the saved glasses | Waits for their Bluetooth call audio, opens the mic and plays a short ready tone. If they’re already connected, this happens immediately after setup. |
+| Disconnect or switch off the glasses | Closes the mic, stops spoken replies, cancels pending voice confirmations and returns to **Waiting for glasses**. The mic stays off in standby. Each reconnection starts a fresh conversation. |
+| Lose internet during a question | Reports the problem locally and returns to “Hey Meta”. No automatic retry. Ask again when the connection returns. |
+| Answer a phone call | Yields the audio route and waits for the call to end before trying again. |
+| Tap **Pause** | Releases the microphone and stays paused across disconnects. Tap **Resume** to allow listening again. |
+| Tap **Turn off** in the notification or **Turn off auto-listening** in Prism | Stops the service, cancels automatic starts and disables connection reminders. Turn it on again from Hands-free when you want it. |
+
+**Bluetooth connection is the trigger.** Taking the glasses off may leave them connected and listening. Pause or disconnect for privacy. Call audio consumes battery and may pause music. The automatic mode has no 30-minute cutoff. It applies only to Hands-free, never to Live audio. The Quick Settings Talk tile stops auto-listening if tapped while it is active.
+
+**If the mic stays off**, check **Calls** in the Samsung Bluetooth settings, end other calls and make sure the glasses are selected under **Connected for calls**. If Android hides the Bluetooth address you must pick the glasses manually. Prism cannot safely match them by name. If the call audio keeps failing, use **Retry** in the session screen or reconnect.
+
+**After Android stops Prism or the phone restarts**, the next recognised connection can show **Glasses connected · Mic off**. Tap **Resume listening** on that notification. [Android limits when background apps can start the microphone](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start). Prism does not start recording from a reboot or Bluetooth broadcast. If there is no prompt or you force-stopped the app, open Hands-free and turn the feature on again. If Samsung frequently suspends Prism, check **Settings → Battery → Background usage limits** and optionally add Prism to [Never sleeping apps](https://www.samsung.com/us/support/answer/ANS10003442/). Menu names vary by One UI version. This can increase battery use.
+
+### What you share
 
 Recognition runs on the phone. General question text and up to five recent exchanges go to the approved assistant. The keyword detector uses a short rolling audio buffer in memory. Recognition can make mistakes. Anyone near the glasses could speak a command. Mute or stop for private conversations. No camera input goes to the assistant in Hands-free.
 

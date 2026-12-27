@@ -117,6 +117,7 @@ internal data class HomeState(
     val route: Route, val selected: Provider?, val ready: Boolean,
     val connected: Boolean, val battery: Long?, val hasPair: Boolean, val calling: Boolean, val draft: Boolean,
     val handsFree: Boolean = false, val savedBluetooth: Boolean = false, val testOnly: Boolean = false,
+    val automatic: Boolean = false, val waiting: Boolean = false, val paused: Boolean = false,
 )
 
 private val primaryChoices = listOf(null, Provider.CHATGPT, Provider.GEMINI, Provider.CLAUDE)
@@ -142,7 +143,7 @@ fun PrismRoute(view: PrismViewModel, open: (NavKey) -> Unit) {
     PrismHome(
         HomeState(route, chosen, ready, connected, connection.device?.battery?.percent?.takeIf { connected },
             !pairs.isNullOrEmpty(), voice.active, draft?.let { it.expires > SystemClock.elapsedRealtime() } == true,
-            voice.active && voice.handsFree, preferred != null, voice.testOnly),
+            voice.active && voice.handsFree, preferred != null, voice.testOnly, voice.automatic, voice.waiting, voice.muted),
         choose = { view.select(it, open) },
         open = open,
         primary = {
@@ -164,6 +165,7 @@ internal fun PrismHome(
     val options = if (selected in primaryChoices) primaryChoices else primaryChoices.take(3) + selected
     val pairingFirst = state.route == Route.META && !state.savedBluetooth && !state.calling
     val label = when {
+        state.automatic -> "Manage auto-listening"
         state.calling -> "Return to conversation"
         pairingFirst -> "Pair glasses with Prism"
         selected == null -> "Open Meta AI"
@@ -244,6 +246,8 @@ internal fun PrismHome(
 private fun GlassesHero(state: HomeState, short: Boolean, onClick: () -> Unit) {
     val label = when {
         state.testOnly -> "Offline microphone test"
+        state.automatic && state.paused -> "Paused  ·  Mic off"
+        state.waiting -> "Standby  ·  Mic off"
         state.handsFree -> "Hey Meta  ·  ${state.selected?.label}"
         state.route != Route.DIRECT && state.savedBluetooth -> "Bluetooth  ·  Saved"
         state.route != Route.DIRECT -> "Bluetooth setup"
@@ -277,7 +281,7 @@ private fun GlassesHero(state: HomeState, short: Boolean, onClick: () -> Unit) {
             Row(Modifier.padding(horizontal = 18.dp).background(Color(0xFF191D26), CircleShape)
                 .border(1.dp, Color(0x213D70B2), CircleShape).padding(start = 13.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(7.dp).background(if (state.connected || state.handsFree) Mint else Ice, CircleShape))
+                Box(Modifier.size(7.dp).background(if (state.connected || state.handsFree && !state.waiting && !state.paused) Mint else Ice, CircleShape))
                 Text(label, Modifier.padding(horizontal = 8.dp).weight(1f, false), style = Visor.type.label, color = Color(0xFFD5E4FF))
                 state.battery?.let { Text("$it%", Modifier.padding(end = 4.dp), style = Visor.type.label, color = Mint) }
                 Icon(Icons.Chevron, null, tint = Ice, modifier = Modifier.size(16.dp))

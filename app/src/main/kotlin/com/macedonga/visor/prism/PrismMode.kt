@@ -81,6 +81,7 @@ class PrismMode @Inject constructor(
     }
 
     private fun remember(next: Route) {
+        if (next != Route.COMPANION) AutoListen(context).clear()
         context.getSharedPreferences(BOOK, Context.MODE_PRIVATE).edit().putString(KEY, next.name).apply()
         current.value = next
     }

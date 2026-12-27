@@ -159,12 +159,13 @@ internal fun DevicesPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
             Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(.79f).heightIn(max = 164.dp))
         Text("Ray-Ban Meta Wayfarer", style = Visor.type.title, color = White, fontSize = 25.sp)
         Note("Gen 2  ·  RW4012", color = Ice)
-        if (voice.active) Action("Return to active session", icon = Icons.Voice) { open(VoiceKey) }
+        if (voice.active) Action(if (voice.automatic) "Manage auto-listening" else "Return to active session",
+            icon = Icons.Voice) { open(VoiceKey) }
         else Action(if (headset != null) "Set up “Hey Meta”" else "Pair glasses with Prism", icon = Icons.Glasses) {
             open(if (headset != null) HandsFreeKey else BluetoothKey)
         }
         Group {
-            Detail(Icons.Ear, "Hands-free", "Say “Hey Meta” to use your assistant over Bluetooth. English detection runs on your phone.",
+            Detail(Icons.Ear, "Hands-free", "Say “Hey Meta” over Bluetooth. Choose automatic start when your glasses connect.",
                 tint = Lilac) { open(if (voice.active) VoiceKey else HandsFreeKey) }
             Rule()
             Detail(Icons.Plug, "Bluetooth pairing", headset?.name ?: "Find glasses or use a connected pair.") {

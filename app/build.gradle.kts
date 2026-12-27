@@ -11,8 +11,8 @@ android {
 
     defaultConfig {
         applicationId = "uk.plexpoint.prism"
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         // Prism has a different signing key and must never suggest an upstream APK.
         buildConfigField("boolean", "TAGGED", "false")
     }

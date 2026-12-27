@@ -30,7 +30,9 @@ class OfflineWakeTest {
         }
     }
 
-    @Test fun syntheticVoiceSuite() {
+    private data class Fixtures(val assets: String, val keywords: String, val clips: List<File>)
+
+    private fun fixtures(): Fixtures {
         val folder = System.getProperty("prism.voice.fixtures")
         assumeTrue(!folder.isNullOrBlank())
         // Windows' system copy can be too old for this JNI build. Load the matching release first.
@@ -40,6 +42,11 @@ class OfflineWakeTest {
         val keywords = File("src/main/assets/voice/keywords.txt").absolutePath
         val clips = File(requireNotNull(folder)).listFiles().orEmpty().filter { it.extension == "wav" }.sortedBy { it.name }
         check(clips.size >= 30)
+        return Fixtures(requireNotNull(assets), keywords, clips)
+    }
+
+    @Test fun syntheticVoiceSuite() {
+        val (assets, keywords, clips) = fixtures()
         val failures = mutableListOf<String>()
         var positives = 0
         var negatives = 0
@@ -50,7 +57,7 @@ class OfflineWakeTest {
         var rejected = 0
         var candidates = 0
         var followUps = 0
-        val engine = WakeEngine(null, requireNotNull(assets), keywords)
+        val engine = WakeEngine(null, assets, keywords)
         engine.use {
             for (clip in clips) {
                 val id = clip.nameWithoutExtension.substringAfterLast('_').toInt()
@@ -129,5 +136,45 @@ class OfflineWakeTest {
         assertTrue(failures.toString(), failures.isEmpty())
         assertTrue(complete >= positives * .80)
         assertTrue(understood >= commands * .80)
+    }
+
+    @Test fun firstWakeAfterQuietAndAfterReconnecting() {
+        val (assets, keywords, clips) = fixtures()
+        val question = samples(clips.first { it.name.endsWith("_0_2.wav") })
+        val wake = samples(clips.first { it.name.endsWith("_0_0.wav") })
+        val quiet = ShortArray(320)
+        var seed = 83722
+        fun idle(engine: WakeEngine, seconds: Int) {
+            // Accelerated 20 ms frames of low background noise. Do not wait on a wall clock.
+            repeat(seconds * 50) {
+                for (i in quiet.indices) {
+                    seed = seed * 1664525 + 1013904223
+                    quiet[i] = ((seed ushr 26) - 32).toShort()
+                }
+                assertNull(engine.feed(quiet))
+            }
+        }
+        for (seconds in listOf(4, 12, 60, 30 * 60)) {
+            WakeEngine(null, assets, keywords).use { engine ->
+                engine.arm()
+                idle(engine, seconds)
+                val result = feed(engine, question)
+                assertTrue("After ${seconds}s got $result", result.any {
+                    it is WakeEvent.Question && !it.localOnly && it.words.contains("france", ignoreCase = true)
+                })
+                engine.pause()
+                assertTrue(feed(engine, question).isEmpty())
+                engine.arm()
+                idle(engine, 10)
+                assertEquals(listOf(WakeEvent.Detected, WakeEvent.Prompt), feed(engine, wake))
+                // Disconnect between a prompt and the user's follow-up. No pending capture
+                // or confirmation must be inherited when the saved glasses reconnect.
+                engine.pause()
+                val reply = samples(clips.first { it.name.endsWith("_19.wav") })
+                assertTrue(feed(engine, reply).isEmpty())
+                engine.arm()
+                assertTrue(feed(engine, reply).isEmpty())
+            }
+        }
     }
 }

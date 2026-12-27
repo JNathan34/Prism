@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
@@ -248,15 +249,49 @@ class LocalIntegrationTest {
     }
 
     private class FakeNotifications : Messaging {
+        var beforeLookup: () -> Unit = {}
         var conversation = Conversation("0|com.whatsapp|4|group|1001", "Alex", "WhatsApp")
         var notices = listOf(PhoneChat(conversation, false, emptyList(), true))
         val deliveries = mutableListOf<String>()
         override fun lastAnnounced(): Conversation = conversation
-        override fun chats(): List<PhoneChat> = notices
+        override fun chats(): List<PhoneChat> {
+            beforeLookup()
+            return notices
+        }
         override fun reply(conversation: Conversation, text: String): String? {
             assertEquals(this.conversation, conversation)
             deliveries.add(text)
             return null
+        }
+    }
+
+    @Test fun disconnectDuringLookupCannotLeakAConfirmationIntoTheNextSession() = runBlocking {
+        val box = outbox()
+        val phone = FakeNotifications()
+        box.messaging = phone
+        for (phrase in listOf("Reply to Alex on WhatsApp", "Reply to Alex on WhatsApp saying See you", "send it")) {
+            if (phrase == "send it") {
+                box.voice(Origin.TALK, "Reply to Alex on WhatsApp saying Thanks")
+                assertTrue(box.awaitingSpeech(Origin.TALK))
+            }
+            val entered = java.util.concurrent.CountDownLatch(1)
+            val release = java.util.concurrent.CountDownLatch(1)
+            phone.beforeLookup = {
+                entered.countDown()
+                check(release.await(8, java.util.concurrent.TimeUnit.SECONDS))
+            }
+            val turn = launch(Dispatchers.IO) { box.voice(Origin.TALK, phrase) }
+            try {
+                assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                turn.cancel()
+                box.cancelVoice(Origin.TALK)
+            } finally { release.countDown() }
+            turn.join()
+            phone.beforeLookup = {}
+            assertFalse(box.awaitingSpeech(Origin.TALK))
+            assertNull(box.draft.value)
+            box.voice(Origin.TALK, "send it")
+            assertTrue(phone.deliveries.isEmpty())
         }
     }
 

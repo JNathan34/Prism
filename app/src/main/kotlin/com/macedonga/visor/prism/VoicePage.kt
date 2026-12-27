@@ -206,6 +206,12 @@ internal fun CallScreen(
     mute: () -> Unit, cut: () -> Unit, end: () -> Unit, messages: () -> Unit,
 ) {
     val phase = when {
+        state.automatic && state.muted -> "Auto-listening paused"
+        state.standby == Standby.SYSTEM_MUTED -> "Phone microphone muted"
+        state.standby == Standby.BUSY -> "Waiting for call to end"
+        state.standby == Standby.BLOCKED -> "Check Bluetooth audio"
+        state.standby == Standby.RETRYING || state.standby == Standby.SETTLING -> "Checking connection"
+        state.waiting -> "Waiting for glasses"
         state.muted -> "Microphone muted"
         state.phase == VoicePhase.OPENING -> "Connecting…"
         state.phase == VoicePhase.ARMED -> "Say “Hey Meta”"
@@ -216,14 +222,21 @@ internal fun CallScreen(
     Box(Modifier.fillMaxSize().background(Ink).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 560.dp).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Header(title, back)
-            Note(state.device + (state.wake?.let { "  ·  " + it.label } ?: ""), color = Ice)
+            Note(state.device + (if (state.automatic) "  ·  Listen on connect" else
+                state.wake?.let { "  ·  " + it.label } ?: ""), color = Ice)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val orb = (maxHeight * .46f).coerceIn(122.dp, 248.dp)
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(15.dp)) {
-                SoundOrb(state, Modifier.size(orb))
+                if (state.waiting) {
+                    Box(Modifier.size(orb * .78f).background(Brush.radialGradient(listOf(
+                        Lilac.copy(.20f), Ice.copy(.07f), Color.Transparent))), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Glasses, null, Modifier.size(orb * .38f), tint = if (state.muted) Soft else Ice)
+                    }
+                } else SoundOrb(state, Modifier.size(orb))
                 Text(phase, style = Visor.type.title, color = White, fontSize = 26.sp,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                state.standby?.let { Text(it.explanation, style = Visor.type.body, color = Dim, textAlign = TextAlign.Center) }
                 if (state.testOnly && state.heard.isEmpty()) Note("Try “Hey Meta, can you hear me?”")
                 if (state.heard.isNotBlank()) Text(state.heard, style = Visor.type.body, color = Dim, textAlign = TextAlign.Center)
                 if (state.answer.isNotBlank()) Text(state.answer, style = Visor.type.body, color = White, textAlign = TextAlign.Center)
@@ -233,11 +246,19 @@ internal fun CallScreen(
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 21.dp, vertical = 15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Action(if (state.muted) "Unmute" else "Mute", Modifier.weight(1f), Icons.Mic, primary = false, onClick = mute)
-                    Action(if (state.live) "Cut audio" else "Interrupt", Modifier.weight(1f), Icons.Pause, primary = false,
-                        enabled = state.phase == VoicePhase.THINKING || state.phase == VoicePhase.SPEAKING, onClick = cut)
+                    val control = if (state.automatic) (if (state.muted) "Resume" else "Pause")
+                        else if (state.muted) "Unmute" else "Mute"
+                    Action(control, Modifier.weight(1f), if (state.automatic && !state.muted) Icons.Pause else Icons.Mic,
+                        primary = false, onClick = mute)
+                    if (state.standby == Standby.BLOCKED || state.standby == Standby.RETRYING) {
+                        Action("Retry", Modifier.weight(1f), Icons.Refresh, primary = false, onClick = cut)
+                    } else if (!state.waiting) {
+                        Action(if (state.live) "Cut audio" else "Interrupt", Modifier.weight(1f), Icons.Pause, primary = false,
+                            enabled = state.phase == VoicePhase.THINKING || state.phase == VoicePhase.SPEAKING, onClick = cut)
+                    }
                 }
-                Action("End session", icon = Icons.Close, danger = true, onClick = end)
+                Action(if (state.automatic) "Turn off auto-listening" else "End session",
+                    icon = Icons.Close, danger = true, onClick = end)
             }
         }
     }

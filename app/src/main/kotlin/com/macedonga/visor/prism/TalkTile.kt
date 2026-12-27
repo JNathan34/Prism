@@ -35,7 +35,12 @@ class TalkTile : TileService() {
         val active = talk.state.value.active
         tile.label = getString(R.string.prism_talk)
         val wake = getSharedPreferences("quick_talk", Context.MODE_PRIVATE).contains("wake")
-        tile.subtitle = if (active) "End conversation" else if (wake) "Hey Meta" else store.config.value.provider.label
+        tile.subtitle = when {
+            talk.state.value.automatic -> "Turn off auto-listening"
+            active -> "End conversation"
+            wake -> "Hey Meta"
+            else -> store.config.value.provider.label
+        }
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.updateTile()
     }

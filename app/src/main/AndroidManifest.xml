@@ -245,8 +245,25 @@
         <service
             android:name=".prism.TalkService"
             android:exported="false"
-            android:stopWithTask="true"
+            android:stopWithTask="false"
             android:foregroundServiceType="microphone" />
+        <!-- Enabled only by Listen on connect. Only the Bluetooth system may signal a change.
+             On a cold start a verified connection can post a reminder, never open a mic. -->
+        <receiver
+            android:name=".prism.GlassesConnectionReceiver"
+            android:enabled="false"
+            android:exported="true"
+            android:permission="android.permission.BLUETOOTH_PRIVILEGED">
+            <intent-filter>
+                <action android:name="android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED" />
+                <action android:name="android.bluetooth.action.LE_AUDIO_CONNECTION_STATE_CHANGED" />
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".prism.AutoControlReceiver"
+            android:exported="false" />
 
         <service
             android:name=".connection.GlassesService"

@@ -88,6 +88,7 @@ internal class WakeEngine(
     private enum class Stage { OFF, ARMED, FIRST, ASK, LOCAL }
     private var stage = Stage.OFF
     private var elapsed = 0
+    private var quiet = 0
     private var used = 0
     private var head = 0
     private var windowSize = 0
@@ -141,6 +142,7 @@ internal class WakeEngine(
         used = 0
         head = 0
         elapsed = 0
+        quiet = 0
         windowSize = 0
         window.fill(0f)
         frame.fill(0f)
@@ -150,11 +152,7 @@ internal class WakeEngine(
     fun arm(localReply: Boolean = false) {
         check(!closed)
         pause()
-        if (localReply) stage = Stage.LOCAL
-        else {
-            keywordStream = spotter.createStream("")
-            stage = Stage.ARMED
-        }
+        stage = if (localReply) Stage.LOCAL else Stage.ARMED
     }
 
     fun feed(pcm: ShortArray): WakeEvent? {
@@ -162,20 +160,46 @@ internal class WakeEngine(
         val block = if (pcm.size == frame.size) frame else FloatArray(pcm.size)
         for (i in pcm.indices) block[i] = pcm[i] / 32768f
         if (stage == Stage.ARMED) {
-            val stream = checkNotNull(keywordStream)
             for (sample in block) {
                 ring[head] = sample
                 if (++head == ring.size) head = 0
             }
             used = minOf(ring.size, used + block.size)
-            stream.acceptWaveform(block, RATE)
-            while (spotter.isReady(stream)) {
-                spotter.decode(stream)
-                if (spotter.getResult(stream).keyword.isBlank()) continue
-                stream.release()
+            val onset = pcm.indexOfFirst { it > QUIET_PEAK || it < -QUIET_PEAK }
+            if (onset < 0) {
+                if (keywordStream == null) return null
+                quiet += pcm.size
+                if (quiet >= RATE) {
+                    keywordStream?.release()
+                    keywordStream = null
+                    return null
+                }
+            } else quiet = 0
+            val stream = keywordStream
+            if (stream == null) {
+                // Keep the natural start of a fresh connection. After a quiet stretch, align
+                // both decoders to the onset instead of the time the glasses connected.
+                val idle = used >= RATE
+                val tail = pcm.size - onset
+                // Rewind to a full 10 ms feature frame. A few noisy samples at the start of
+                // a Bluetooth packet should not shift every keyword feature that follows.
+                val lead = FloatArray(if (idle) minOf(used, LEAD + tail + onset % HOP) else used)
+                if (idle) used = minOf(used, SPEECH_LEAD + tail)
+                val start = (head + ring.size - lead.size) % ring.size
+                val first = minOf(lead.size, ring.size - start)
+                ring.copyInto(lead, 0, start, start + first)
+                if (first < lead.size) ring.copyInto(lead, first, 0, lead.size - first)
+                keywordStream = spotter.createStream("")
+                checkNotNull(keywordStream).acceptWaveform(lead, RATE)
+            } else stream.acceptWaveform(block, RATE)
+            val active = checkNotNull(keywordStream)
+            while (spotter.isReady(active)) {
+                spotter.decode(active)
+                if (spotter.getResult(active).keyword.isBlank()) continue
+                active.release()
                 keywordStream = null
                 stage = Stage.FIRST
-                var at = if (used < ring.size) 0 else head
+                var at = (head + ring.size - used) % ring.size
                 repeat(used) {
                     accept(ring[at])
                     if (++at == ring.size) at = 0
@@ -255,5 +279,11 @@ internal class WakeEngine(
         if (this::spotter.isInitialized) spotter.release()
     }
 
-    private companion object { const val RATE = 16000 }
+    private companion object {
+        const val RATE = 16000
+        const val HOP = RATE / 100
+        const val QUIET_PEAK = 160 // Under -46 dBFS. Samples still stay in the local ring.
+        const val LEAD = 6400 // 400 ms of past audio. No delay is added to the user's speech.
+        const val SPEECH_LEAD = 8320 // Give the speech detector another 120 ms of context.
+    }
 }

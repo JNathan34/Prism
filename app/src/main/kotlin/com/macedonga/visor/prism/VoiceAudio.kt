@@ -53,8 +53,15 @@ private val speechAudio by lazy {
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
 }
 
+internal interface SessionAudio {
+    val attributes: AudioAttributes
+    suspend fun acquire()
+    suspend fun capture(samples: (ShortArray, Int) -> Unit)
+    fun release()
+}
+
 /** Hold one route for the entire call. A vanished headset is a stop, never a switch to the speaker. */
-internal class VoiceAudio(private val context: Context, private val source: AudioChoice, lost: () -> Unit) {
+internal class VoiceAudio(private val context: Context, private val source: AudioChoice, lost: () -> Unit) : SessionAudio {
     private val manager = context.getSystemService(AudioManager::class.java)
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         .setAudioAttributes(speechAudio).setOnAudioFocusChangeListener { if (it < 0) lost() }.build()
@@ -62,12 +69,15 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
     private var routed = false
     private var oldMode: Int? = null
     private var selected: AudioDeviceInfo? = null
+    private val captureLock = Any()
+    private var released = false
+    private var recording: AudioRecord? = null
     private val listener = AudioManager.OnCommunicationDeviceChangedListener { device ->
         if (routed && device?.id != selected?.id) lost()
     }
-    val attributes get() = speechAudio
+    override val attributes get() = speechAudio
 
-    suspend fun acquire() {
+    override suspend fun acquire() {
         check(manager.mode == AudioManager.MODE_NORMAL) { "Finish the current call or voice session first." }
         val available = manager.availableCommunicationDevices
         check(!source.bluetooth || source.identity != null || available.count { it.headset() } == 1) {
@@ -106,7 +116,7 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun capture(samples: (ShortArray, Int) -> Unit) = withContext(Dispatchers.IO) {
+    override suspend fun capture(samples: (ShortArray, Int) -> Unit) = withContext(Dispatchers.IO) {
         val size = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         check(size > 0) { "This microphone can’t record at 16 kHz." }
         val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000, AudioFormat.CHANNEL_IN_MONO,
@@ -118,7 +128,12 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
             if (AcousticEchoCanceler.isAvailable()) echo = runCatching {
                 AcousticEchoCanceler.create(mic.audioSessionId)?.also { it.enabled = true }
             }.getOrNull()
-            mic.startRecording()
+            currentCoroutineContext().ensureActive()
+            synchronized(captureLock) {
+                check(!released) { "Audio session ended." }
+                mic.startRecording()
+                recording = mic
+            }
             val end = SystemClock.elapsedRealtime() + 4500
             var opened = false
             while (currentCoroutineContext().isActive) {
@@ -137,13 +152,25 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
                 samples(if (n == block.size) block else block.copyOf(n), peak)
             }
         } finally {
-            runCatching { mic.stop() }
+            synchronized(captureLock) {
+                if (recording === mic) {
+                    recording = null
+                    runCatching { mic.stop() }
+                }
+            }
             echo?.release()
             mic.release()
         }
     }
 
-    fun release() {
+    override fun release() {
+        // Stop even a blocked AudioRecord.read before clearing the headset route. The capture
+        // worker owns the final release. An acquisition still in progress cannot start afterwards.
+        synchronized(captureLock) {
+            released = true
+            recording?.let { runCatching { it.stop() } }
+            recording = null
+        }
         routed = false
         runCatching { manager.removeOnCommunicationDeviceChangedListener(listener) }
         if (oldMode != null) {

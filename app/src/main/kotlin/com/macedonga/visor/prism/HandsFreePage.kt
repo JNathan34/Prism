@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -58,12 +60,16 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
     var linked by remember { mutableStateOf(false) }
     var denied by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
+    var confirmAuto by remember { mutableStateOf<SavedHeadset?>(null) }
+    var pendingAuto by remember { mutableStateOf(false) }
+    val automatic = remember(context) { AutoListen(context) }
     fun refresh() {
         allowed = context.allows(Manifest.permission.BLUETOOTH_CONNECT)
         devices = if (allowed) audioChoices(context).filter { it.bluetooth } else emptyList()
         if (temporary !in devices) temporary = null
         microphone = Need.MIC.granted(context)
         notifications = canShowVoice(context)
+        pendingAuto = automatic.read() != null
         if (microphone && notifications) denied = false
     }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -88,6 +94,7 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
         }
     }
     val selected = if (useOnce) temporary else headset?.audio(devices)
+    val autoTarget = headset?.takeUnless { useOnce || route == Route.DIRECT }
     fun askForVoice() {
         val needs = buildList {
             if (!microphone) addAll(Need.MIC.ask(context))
@@ -128,7 +135,8 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
         Group {
             Detail(Icons.Glasses, selected?.name ?: headset?.name ?: "Pair glasses with Prism",
                     if (selected != null && useOnce) "Connected · Only for this session"
-                    else if (selected != null) "Bluetooth call audio connected" else "Choose a connected microphone",
+                    else if (selected != null) "Bluetooth call audio connected"
+                    else if (autoTarget != null) "Saved · Call audio disconnected" else "Choose a connected microphone",
                 tint = if (selected != null) Mint else Ice) { open(BluetoothKey) }
             Rule()
             Detail(Icons.Voice, provider.label, if (authorised) assistant.answerModel else "Finish assistant setup",
@@ -140,6 +148,32 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
             Detail(Icons.Chat, "WhatsApp", if (linked) "Linked · Confirm by voice before sending"
                 else "Link for voice sending or review drafts on your phone", tint = Mint) { open(MessagesKey) }
         }
+        if (autoTarget != null) {
+            Group {
+                Detail(Icons.Bolt, "Listen on connect",
+                    when {
+                        pendingAuto -> "Stopped by Android · Tap to resume"
+                        !allowed -> "Allow Nearby devices for automatic start"
+                        !authorised -> "Set up " + provider.label + " to start automatically"
+                        !microphone || !notifications -> "Allow mic and notifications to start automatically"
+                        else -> "Start on your saved glasses. Mic off between connections."
+                    }, tint = Lilac) {
+                    when {
+                        !allowed -> open(BluetoothKey)
+                        !authorised -> { view.mode.selectProvider(provider); open(AccountKey) }
+                        !microphone || !notifications -> askForVoice()
+                        else -> confirmAuto = autoTarget
+                    }
+                }
+                if (pendingAuto) {
+                    Rule()
+                    Detail(Icons.Close, "Turn off connection reminders") {
+                        automatic.clear()
+                        refresh()
+                    }
+                }
+            }
+        } else if (useOnce) Note("Listen on connect needs a saved Bluetooth address. This device can only start manually.")
         // Some Bluetooth stacks redact addresses. Such a port is always a manual, one-session choice.
         val unnamed = devices.filter { it.identity == null }
         if (unnamed.isNotEmpty() && temporary == null) {
@@ -153,7 +187,7 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
                 }
             }
         }
-        Text("Listening time", style = Visor.type.heading, color = White)
+        Text(if (autoTarget != null) "Start manually" else "Listening time", style = Visor.type.heading, color = White)
         Durations(duration) { duration = it }
         Note("English wake detection and transcription run on this phone. Only questions after a wake go to " +
             provider.label + ". The glasses mic stays active, uses more battery and may pause music. Stop from the notification.")
@@ -199,6 +233,29 @@ internal fun HandsFreePage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
             view.openMeta()
         }
         Note("Try “Hey Meta, WhatsApp Alex saying I’m on my way.” After the readback and tone, say “Send it” or “Cancel”. Say “Hey Meta, stop listening” to finish.")
+    }
+    confirmAuto?.let { target ->
+        AlertDialog(onDismissRequest = { confirmAuto = null },
+            title = { Text("Listen on connect?") },
+            text = { Text("Prism will listen for “Hey Meta” on " + target.name +
+                " whenever its call audio connects, even while your phone is locked. " +
+                "The mic turns off when it disconnects. Taking the glasses off may leave them connected.\n\n" +
+                "While connected, this uses battery and may pause music. " +
+                "Pause or turn off from the notification. After a phone restart you may need to tap Resume.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmAuto = null
+                    refresh()
+                    if (target == autoTarget && allowed && authorised && microphone && notifications &&
+                        foreground && !voice.active) {
+                        view.mode.selectProvider(provider)
+                        note = ""
+                        view.talk.listenOnConnect(target)
+                    } else note = "Settings changed. Check your saved glasses and permissions."
+                }) { Text("Turn on") }
+            },
+            dismissButton = { TextButton(onClick = { confirmAuto = null }) { Text("Cancel") } },
+        )
     }
 }
 

@@ -13,6 +13,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import com.macedonga.visor.MainActivity
 import com.macedonga.visor.VisorApp
+import com.macedonga.visor.core.assistant.Provider
+import com.macedonga.visor.core.assistant.service
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
@@ -148,12 +150,49 @@ class AppLaunchTest {
         simulateCallAudio("02:00:00:00:00:00")
         ui.onNodeWithText("Connected · Only for this session").assertIsDisplayed()
         ui.onNodeWithText("Start from Quick Settings").assertDoesNotExist()
+        ui.onNodeWithText("Listen on connect").assertDoesNotExist()
         ui.runOnIdle {
             val view = ViewModelProvider(ui.activity)[PrismViewModel::class.java]
             assertNull(view.headset.target.value)
             assertNull(view.takeOneUse())
             assertFalse(view.talk.state.value.active)
         }
+    }
+
+    @Test fun automaticListeningRequiresAnExplicitChoiceAndCanBeTurnedOff() {
+        ui.runOnIdle {
+            shadowOf(ui.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.POST_NOTIFICATIONS)
+            val view = ViewModelProvider(ui.activity)[PrismViewModel::class.java]
+            view.store.useAssistant(Provider.CHATGPT)
+            view.store.update { it.copy(chatGpt = "example@fixture.invalid", model = "Test model") }
+            view.store.answer(view.store.config.value.service, true)
+        }
+        simulateCallAudio("AA:BB:CC:00:11:22")
+        ui.onNodeWithText("Listen on connect").performScrollTo().assertIsDisplayed()
+        capture("auto-setup")
+        ui.onNodeWithText("Listen on connect").performClick()
+        ui.onNodeWithText("Listen on connect?").assertIsDisplayed()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.runOnIdle {
+            assertNull(AutoListen(ui.activity).read())
+            assertFalse(ViewModelProvider(ui.activity)[PrismViewModel::class.java].talk.state.value.active)
+        }
+        ui.onNodeWithText("Listen on connect").performClick()
+        ui.onNodeWithText("Turn on").performClick()
+        ui.onNodeWithText("Waiting for glasses").assertIsDisplayed()
+        ui.onNodeWithText("Pause").assertIsDisplayed()
+        capture("auto-standby")
+        ui.runOnIdle {
+            val view = ViewModelProvider(ui.activity)[PrismViewModel::class.java]
+            assertEquals("AA:BB:CC:00:11:22", AutoListen(ui.activity).read()?.headset?.address)
+            assertTrue(view.talk.state.value.automatic)
+            assertNull(view.talk.requested)
+            assertFalse(view.connection.running.value)
+        }
+        ui.onNodeWithText("Turn off auto-listening").performClick()
+        ui.onNodeWithText("Listen on connect").performScrollTo().assertIsDisplayed()
+        ui.runOnIdle { assertNull(AutoListen(ui.activity).read()) }
     }
 
     @Test fun offlineNoticesAndSettingsAreReachable() {

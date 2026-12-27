@@ -2,7 +2,7 @@
 
 Prism is a personal Android companion for Ray-Ban Meta smart glasses. It is designed around the Samsung Galaxy S24 Ultra and Wayfarer Gen 2 (RW4012). It is an independent, modified build of [Visor](https://github.com/macedonga/visor), licensed under [GNU AGPL v3](LICENSE).
 
-<img src="docs/images/launch.png" alt="Prism home with Meta AI selected" width="255"> <img src="docs/images/bluetooth.png" alt="Pair your Wayfarers" width="255"> <img src="docs/images/handsfree.png" alt="Local Hey Meta setup" width="255">
+<img src="docs/images/launch.png" alt="Prism home with Meta AI selected" width="255"> <img src="docs/images/auto-setup.png" alt="Choose Listen on connect in Hands-free" width="255"> <img src="docs/images/auto-standby.png" alt="Waiting for glasses with the microphone off" width="255">
 
 These screens come from launching the Android app with simulated display metrics. They don't demonstrate a radio connection or an account sign-in.
 
@@ -12,7 +12,9 @@ These screens come from launching the Android app with simulated display metrics
 
 Install Prism and choose **Pair glasses with Prism**. Select your current call audio device or place the glasses in the open case and hold its button until the light flashes blue. Accept Android’s pairing prompt. If required, use [Meta AI for initial activation](https://www.ray-ban.com/usa/v/how-to-set-up-ray-ban-meta-glasses).
 
-Open **Hands-free**. Test the microphone offline. Sign in with ChatGPT, enable voice notifications and tap **Start listening**. Turn off the native wake phrase in Meta AI to prevent two replies. Say **“Hey Meta, what’s the capital of France?”** or **“Hey Meta, WhatsApp Alex saying I’m on my way.”** Set up a [message route](docs/SETUP.md#whatsapp) first. End the session from the notification or with **“Hey Meta, stop listening.”**
+Open **Hands-free**. Test the microphone offline. Sign in with ChatGPT, enable voice notifications and tap **Listen on connect → Turn on**. Keep the notification and wait for the ready tone each time your glasses connect. Turn off the native wake phrase in Meta AI to prevent two replies. Say **“Hey Meta, what’s the capital of France?”** or **“Hey Meta, WhatsApp Alex saying I’m on my way.”** Set up a [message route](docs/SETUP.md#whatsapp) first. End the session from the notification or with **“Hey Meta, stop listening.”**
+
+[Listen on connect](docs/SETUP.md#listen-on-connect) is optional and off by default. It follows the saved Bluetooth call device. The microphone is released between connections. Glasses may remain connected when taken off. Use **Pause** or **Turn off** in the notification. Android may require a tap after a reboot or app shutdown. Manual start remains available.
 
 ## Choose how you want to use the glasses
 
@@ -23,7 +25,7 @@ Open **Hands-free**. Test the microphone offline. Sign in with ChatGPT, enable v
 | Another assistant in Talk | Meta AI | Keep the above setup and start a conversation over Bluetooth from Prism or its Quick Settings tile |
 | Prism direct control, experimental | The selected Prism assistant on compatible firmware | Hands-free questions, visual questions, direct capture and the Prism gallery using a transferred pairing |
 
-The [glasses accept one controller session at a time](https://github.com/macedonga/visor/blob/5a0525f2fbf21a1f806d998bfa961c0c296efa41/README.md#L182). A Bluetooth voice session uses Android's call audio route. Hands-free runs its own offline wake detector and transcriber. It requires a user-started session with the glasses’ call microphone open. This uses battery and can interrupt calls or music. Direct control uses the Visor connection and can displace Meta AI. A handoff may require pairing again. Finish imports before changing controllers. There is no firmware patch.
+The [glasses accept one controller session at a time](https://github.com/macedonga/visor/blob/5a0525f2fbf21a1f806d998bfa961c0c296efa41/README.md#L182). A Bluetooth voice session uses Android's call audio route. Hands-free runs its own offline wake detector and transcriber. You start a timed session or enable automatic listening for a specific saved device. While listening, the glasses’ call mic stays open. This uses battery and can interrupt calls or music. Direct control uses the Visor connection and can displace Meta AI. A handoff may require pairing again. Finish imports before changing controllers. There is no firmware patch.
 
 The supplied APK contains no Meta app credentials. For direct control, the optional local import reads the active pairing of your own encrypted Visor Android backup. It does not import your account logins. No Visor backup or installation is needed for Bluetooth pairing, Hands-free, Talk or WhatsApp.
 

@@ -43,6 +43,7 @@ class HeadsetPreference @Inject constructor(@ApplicationContext private val app:
     }
 
     private fun clearShortcut() {
+        AutoListen(app).clear()
         app.getSharedPreferences("quick_talk", Context.MODE_PRIVATE).edit {
             remove("headset")
             remove("wake")

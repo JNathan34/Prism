@@ -10,11 +10,18 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal interface WakeInput : AutoCloseable {
+    suspend fun awaitReady()
+    fun listen(local: Boolean = false)
+    fun pause()
+    fun feed(pcm: ShortArray)
+}
+
 /** Serialize all JNI calls, including disposal. A mute, interrupt or new turn invalidates in-flight work. */
 internal class WakeListener(
     scope: CoroutineScope, assets: AssetManager,
     private val heard: (WakeEvent) -> Unit, private val failure: () -> Unit,
-) {
+) : WakeInput {
     private class Gate(val open: Boolean, val local: Boolean = false)
     private data class Frame(val gate: Gate, val samples: ShortArray?)
     private val frames = Channel<Frame>(125)
@@ -49,22 +56,22 @@ internal class WakeListener(
         }
     }
 
-    suspend fun awaitReady() = check(ready.await()) { "Offline speech couldn’t start." }
+    override suspend fun awaitReady() = check(ready.await()) { "Offline speech couldn’t start." }
 
-    fun listen(local: Boolean = false) = change(Gate(true, local))
-    fun pause() = change(Gate(false))
+    override fun listen(local: Boolean) = change(Gate(true, local))
+    override fun pause() = change(Gate(false))
 
     private fun change(next: Gate) {
         gate = next
         if (frames.trySend(Frame(next, null)).isFailure && worker.isActive) failure()
     }
 
-    fun feed(pcm: ShortArray) {
+    override fun feed(pcm: ShortArray) {
         val key = gate
         if (key.open && frames.trySend(Frame(key, pcm)).isFailure && worker.isActive) failure()
     }
 
-    fun close() {
+    override fun close() {
         gate = Gate(false)
         frames.cancel()
         worker.cancel()

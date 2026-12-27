@@ -18,6 +18,8 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -49,10 +51,21 @@ class WhatsAppOutbox @Inject constructor(
 
     override fun reset() = cancelVoice(Origin.GLASSES)
 
-    fun cancelVoice(origin: Origin? = null) {
+    @Synchronized fun cancelVoice(origin: Origin? = null) {
         if (origin == null || awaiting?.source == origin) awaiting = null
         gate.endSession(origin)
         shown.value = gate.peek()
+    }
+
+    // Contact and notification lookups can finish after Bluetooth drops. A closed TalkSession
+    // cancels its coroutine before clearing the gate. Serialise the final write with that clear so
+    // no later connection can inherit a voice prompt or confirmation from an old lookup.
+    private suspend inline fun publishIfActive(update: () -> Unit) {
+        val job = currentCoroutineContext()
+        synchronized(this) {
+            job.ensureActive()
+            update()
+        }
     }
 
     fun discard(ticket: String) {
@@ -107,7 +120,7 @@ class WhatsAppOutbox @Inject constructor(
                 }
                 when {
                     action === MessageIntent.AskRecipient -> {
-                        awaiting = Prompt(source, null, now() + 35_000, null)
+                        publishIfActive { awaiting = Prompt(source, null, now() + 35_000, null) }
                         "Who would you like to message on WhatsApp?"
                     }
                     action is MessageIntent.Draft -> promptOrPrepare(source, action.who, action.text, null)
@@ -132,7 +145,7 @@ class WhatsAppOutbox @Inject constructor(
 
     private suspend fun promptOrPrepare(source: Origin, who: String, body: String, reply: Conversation?): String {
         if (body.isNotBlank()) return prepareLocked(source, who, body, reply)
-        awaiting = Prompt(source, who, now() + 35_000, reply)
+        publishIfActive { awaiting = Prompt(source, who, now() + 35_000, reply) }
         return "What would you like to say to $who on WhatsApp?"
     }
 
@@ -145,6 +158,7 @@ class WhatsAppOutbox @Inject constructor(
 
     /** A notification is only used for a reply to that exact conversation. New messages resolve the phone number. */
     private suspend fun prepareLocked(source: Origin, who: String, body: String, reply: Conversation?): String {
+        currentCoroutineContext().ensureActive()
         gate.discard()
         shown.value = null
         if (body.isBlank() || who.isBlank()) return "Enter a recipient and a message."
@@ -178,8 +192,10 @@ class WhatsAppOutbox @Inject constructor(
         val item = Draft(UUID.randomUUID().toString().replace("-", ""), source, target, number, body,
             now() + if (source == Origin.SCREEN || route == Destination.APP) 120_000 else 45_000,
             route, reply?.key.orEmpty(), account, device)
-        gate.stage(item)
-        shown.value = item
+        publishIfActive {
+            gate.stage(item)
+            shown.value = item
+        }
         val recipient = if (number.isNotEmpty() && target.any(Char::isLetter))
             "$target, number ending ${number.takeLast(4).toList().joinToString(" ")}" else target
         return if (route == Destination.APP) "WhatsApp draft for $recipient. $body. Review it in Prism and tap Send in WhatsApp."
@@ -194,6 +210,7 @@ class WhatsAppOutbox @Inject constructor(
     }
 
     private suspend fun confirmLocked(item: Draft, source: Origin): String {
+        currentCoroutineContext().ensureActive()
         val ready = gate.consume(source, item.ticket) ?: return "Draft expired. Nothing was sent."
         shown.value = null
         return when (ready.destination) {
@@ -212,12 +229,14 @@ class WhatsAppOutbox @Inject constructor(
                     it.conversation.key == ready.replyKey && it.conversation.sender == ready.to &&
                         it.conversation.isWhatsApp() && it.canReply
                 }?.conversation
+                currentCoroutineContext().ensureActive()
                 if (phone == null || current == null) "The WhatsApp notification changed. Nothing was sent."
                 else if (phone.reply(current, ready.body) == null) "Reply passed to WhatsApp."
                 else "I couldn’t confirm that reply. Check WhatsApp before trying again."
             }
             Destination.LINK -> {
                 val current = link.status()
+                currentCoroutineContext().ensureActive()
                 if (!current.linked || current.device != ready.device) return "The linked account changed. Nothing was sent."
                 when (link.send(ready.number, ready.body, ready.ticket, ready.device)) {
                     "accepted" -> "WhatsApp accepted your message to ${ready.to}."
