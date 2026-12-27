@@ -38,10 +38,14 @@ class WhatsAppOutbox @Inject constructor(
     @Volatile var messaging: Messaging? = null
     @Volatile private var awaiting: Prompt? = null
 
-    private data class Prompt(val source: Origin, val target: String, val expires: Long, val reply: Conversation?)
+    /** A null target asks for a name. A non-null target asks only for the message body. */
+    private data class Prompt(val source: Origin, val target: String?, val expires: Long, val reply: Conversation?)
     private fun now() = SystemClock.elapsedRealtime()
     private fun due(source: Origin) = awaiting?.takeIf { it.source == source && it.expires > now() }
     private fun staged(source: Origin) = gate.peek()?.takeIf { it.source == source }
+
+    internal fun awaitingSpeech(source: Origin): Boolean =
+        due(source) != null || staged(source)?.let { it.destination != Destination.APP } == true
 
     override fun reset() = cancelVoice(Origin.GLASSES)
 
@@ -94,9 +98,18 @@ class WhatsAppOutbox @Inject constructor(
                 }
                 if (prompt != null) {
                     awaiting = null
+                    if (prompt.target == null) {
+                        val who = words.trim().trimEnd('.', '?', '!', ',')
+                        if (who.isEmpty() || who.length > 80 || action != null) return@withLock "Please try again with one contact name."
+                        return@withLock promptOrPrepare(source, who, "", null)
+                    }
                     return@withLock prepareLocked(source, prompt.target, words.trim(), prompt.reply)
                 }
                 when {
+                    action === MessageIntent.AskRecipient -> {
+                        awaiting = Prompt(source, null, now() + 35_000, null)
+                        "Who would you like to message on WhatsApp?"
+                    }
                     action is MessageIntent.Draft -> promptOrPrepare(source, action.who, action.text, null)
                     action is MessageIntent.Reply || reply -> {
                         val requested = action as? MessageIntent.Reply
@@ -111,7 +124,7 @@ class WhatsAppOutbox @Inject constructor(
                             ?: return@withLock if (requested != null) "Try reply to Alex on WhatsApp, then say your message." else null
                         promptOrPrepare(source, chat.sender, requested?.text ?: exact, chat)
                     }
-                    action === MessageIntent.Help -> "Try saying, WhatsApp Alex saying I’m on my way."
+                    action === MessageIntent.Help -> "I couldn’t identify the message. Try saying, send a WhatsApp message."
                     else -> null
                 }
             }

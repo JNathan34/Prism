@@ -46,6 +46,48 @@ class LocalIntegrationTest {
     private fun prefs(s: String) = app.getSharedPreferences(s, Context.MODE_PRIVATE)
     private fun outbox() = WhatsAppOutbox(app, ContactFinder(app), PersonalLink(app))
 
+    @Test fun rememberingAndForgettingNeverRedirectAQuickStart() {
+        val tile = prefs("quick_talk")
+        val saved = HeadsetPreference(app)
+        assertFalse(saved.save("02:00:00:00:00:00", "Redacted"))
+        assertNull(saved.target.value)
+        assertTrue(saved.save("aa:bb:cc:dd:ee:01", "Wayfarer"))
+        assertEquals(SavedHeadset("AA:BB:CC:DD:EE:01", "Wayfarer"), HeadsetPreference(app).target.value)
+        tile.edit().putString("headset", saved.target.value!!.address).putString("wake", "HOUR").commit()
+        saved.save("AA:BB:CC:DD:EE:02", "New Wayfarer")
+        assertTrue(tile.all.isEmpty())
+        saved.forget()
+        assertNull(HeadsetPreference(app).target.value)
+    }
+
+    @Test fun handsFreeRejectsLiveAudioPhoneFallbackAndMissingPermissions() {
+        val talk = TalkController(app)
+        talk.start(AudioChoice(0, "Phone", false), false, WakeDuration.HOUR)
+        assertFalse(talk.state.value.active)
+        val selected = AudioChoice(7, "Wayfarer", true, "AA:BB:CC:00:11:22")
+        talk.start(selected, true, WakeDuration.HOUR)
+        assertNull(talk.requested)
+        talk.start(selected, false, WakeDuration.HOUR)
+        assertFalse(talk.state.value.active)
+    }
+
+    @Test fun oneFollowUpIsScopedToThePendingVoiceAction() = runBlocking {
+        val box = outbox()
+        val phone = FakeNotifications()
+        box.messaging = phone
+        assertFalse(box.awaitingSpeech(Origin.TALK))
+        box.voice(Origin.TALK, "Reply to Alex on WhatsApp")
+        assertTrue(box.awaitingSpeech(Origin.TALK))
+        assertFalse(box.awaitingSpeech(Origin.GLASSES))
+        box.voice(Origin.TALK, "On my way")
+        assertTrue(box.awaitingSpeech(Origin.TALK))
+        assertEquals("On my way", box.draft.value?.body)
+        box.cancelVoice(Origin.TALK)
+        assertFalse(box.awaitingSpeech(Origin.TALK))
+        box.voice(Origin.TALK, "Send it")
+        assertTrue(phone.deliveries.isEmpty())
+    }
+
     @Test fun spokenChangesRequireAConfiguredApprovedAssistantAndAnUnexpiredConfirmation() {
         val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
         val store = AssistantConfigStore(ProtectedPreferences(prefs("switch-test"), "assistant") { key })
@@ -180,6 +222,28 @@ class LocalIntegrationTest {
         assertNull(box.voice(Origin.TALK, "What is the capital of Japan?"))
         assertEquals(draft, box.draft.value)
         box.discard(draft.ticket)
+        assertNull(box.draft.value)
+    }
+
+    @Test fun handsFreeCanCollectRecipientThenBodyWithNoImplicitDelivery() = runBlocking {
+        val box = outbox()
+        val source = Origin.TALK
+        assertTrue(box.voice(source, "Send a WhatsApp message.")!!.contains("Who"))
+        assertTrue(box.awaitingSpeech(source))
+        assertNull(box.draft.value)
+        assertTrue(box.voice(source, "+44 7700 900001.")!!.contains("like to say"))
+        assertTrue(box.awaitingSpeech(source))
+        assertNull(box.draft.value)
+        assertTrue(box.voice(source, "See you soon.")!!.contains("Review"))
+        val preview = requireNotNull(box.draft.value)
+        assertEquals("447700900001", preview.number)
+        assertEquals("See you soon.", preview.body)
+        assertEquals(Destination.APP, preview.destination)
+        assertFalse(box.awaitingSpeech(source))
+        box.discard(preview.ticket)
+        box.voice(source, "WhatsApp")
+        box.voice(source, "Cancel")
+        assertFalse(box.awaitingSpeech(source))
         assertNull(box.draft.value)
     }
 

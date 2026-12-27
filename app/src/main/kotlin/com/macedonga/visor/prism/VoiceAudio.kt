@@ -69,7 +69,11 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
 
     suspend fun acquire() {
         check(manager.mode == AudioManager.MODE_NORMAL) { "Finish the current call or voice session first." }
-        val device = manager.availableCommunicationDevices.firstOrNull {
+        val available = manager.availableCommunicationDevices
+        check(!source.bluetooth || source.identity != null || available.count { it.headset() } == 1) {
+            "Disconnect other Bluetooth headsets so Prism can verify the glasses microphone."
+        }
+        val device = available.firstOrNull {
             if (source.bluetooth) it.headset() && it.id == source.id &&
                 (source.identity == null || source.identity == headsetIdentity(it.address))
             else it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER

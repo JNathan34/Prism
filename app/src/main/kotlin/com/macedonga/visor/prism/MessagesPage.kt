@@ -160,9 +160,10 @@ internal fun MessagesPage(view: PrismViewModel, open: (NavKey) -> Unit, back: ()
         }
         if (note.isNotBlank()) Note(note, color = Ice)
         Section("Hands-free messages")
-        Note("In Talk, try “WhatsApp Alex saying I’m on my way.” With a linked device, wait for the readback and say “send it” or “cancel”. Use standard Talk for these commands.")
+        Note("Try “Hey Meta, WhatsApp Alex saying I’m on my way.” For prompts, say “Hey Meta, send a WhatsApp message.” Listen to the readback before saying “send it” or “cancel”. Voice sending needs a linked device or an eligible notification. Live audio has no message commands.")
         if (route != Route.DIRECT) {
-            Detail(Icons.Glasses, "Use “Hey Meta”", "Keep your existing WhatsApp link in Meta AI. The normal glasses commands stay there.") {
+            Detail(Icons.Ear, "Hands-free with Prism", "Detect “Hey Meta” on this phone.") { open(HandsFreeKey) }
+            Detail(Icons.Glasses, "Use Meta AI", "End the Prism session and enable Meta’s wake phrase to use your official WhatsApp link.") {
                 context.launchApp(META_PACKAGE)
             }
         }

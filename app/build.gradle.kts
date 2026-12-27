@@ -11,8 +11,8 @@ android {
 
     defaultConfig {
         applicationId = "uk.plexpoint.prism"
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         // Prism has a different signing key and must never suggest an upstream APK.
         buildConfigField("boolean", "TAGGED", "false")
     }
@@ -27,12 +27,23 @@ android {
     }
 
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("prismJni").get().asFile)
+    sourceSets.getByName("main").assets.srcDir(rootProject.file(".prism-deps/assets"))
+    val voiceFixtures = providers.environmentVariable("PRISM_VOICE_FIXTURES").orNull
+    val nativeVoice = rootProject.file(".prism-deps/sherpa-onnx-v2.0.4-win-x64-jni/lib")
+    val voiceAssets = rootProject.file(".prism-deps/assets/voice")
     testOptions.unitTests {
         isIncludeAndroidResources = true
         all {
             it.maxHeapSize = "3g"
             it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
             it.jvmArgs("--enable-native-access=ALL-UNNAMED")
+            if (!voiceFixtures.isNullOrBlank()) {
+                it.systemProperty("prism.voice.fixtures", voiceFixtures)
+                it.systemProperty("prism.voice.assets", voiceAssets.absolutePath)
+                it.systemProperty("prism.voice.lib", nativeVoice.absolutePath)
+                it.jvmArgs("-Djava.library.path=" + nativeVoice.absolutePath)
+                it.environment("Path", nativeVoice.absolutePath + ";" + System.getenv("Path"))
+            }
         }
     }
     buildFeatures { buildConfig = true }
@@ -40,6 +51,7 @@ android {
     // The glasses' model, stored uncompressed so the stage reads it without inflating.
     androidResources {
         noCompress += "glb"
+        noCompress += "onnx"
     }
 
     packaging {
@@ -50,6 +62,7 @@ android {
 }
 
 dependencies {
+    implementation(files(rootProject.file(".prism-deps/sherpa-onnx-2.0.4.aar")))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("androidx.test:core:1.7.0")

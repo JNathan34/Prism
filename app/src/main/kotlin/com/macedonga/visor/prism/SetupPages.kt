@@ -100,7 +100,7 @@ internal fun ProvidersPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
     val route by view.mode.route.collectAsStateWithLifecycle()
     Page("Choose an assistant", back) {
         Note("You can switch at any time. Each provider keeps its own model and sign-in on this phone.")
-        Note("In standard Talk or direct glasses mode, say “Switch to Gemini”, then “Confirm switch”. Set up the new assistant first.")
+        Note("In Hands-free, Talk or direct glasses mode, say “Switch to Gemini”, then “Confirm switch”. Set up the new assistant first.")
         Group(Modifier.selectableGroup()) {
             options.forEachIndexed { i, item ->
                 if (i > 0) Rule()
@@ -124,6 +124,7 @@ internal fun DevicesPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
     val connection by view.connection.state.collectAsStateWithLifecycle()
     val pairs by view.pairs.stored.collectAsStateWithLifecycle()
     val voice by view.talk.state.collectAsStateWithLifecycle()
+    val headset by view.headset.target.collectAsStateWithLifecycle()
     val owns = route == Route.DIRECT
     val paired = !pairs.isNullOrEmpty()
     val connected = owns && connection.link == LinkState.READY
@@ -159,21 +160,29 @@ internal fun DevicesPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
         Text("Ray-Ban Meta Wayfarer", style = Visor.type.title, color = White, fontSize = 25.sp)
         Note("Gen 2  ·  RW4012", color = Ice)
         if (voice.active) Action("Return to active session", icon = Icons.Voice) { open(VoiceKey) }
-        Text("Who answers “Hey Meta”?", style = Visor.type.heading, color = White)
+        else Action(if (headset != null) "Set up “Hey Meta”" else "Pair glasses with Prism", icon = Icons.Glasses) {
+            open(if (headset != null) HandsFreeKey else BluetoothKey)
+        }
         Group {
-            Detail(Icons.Glasses, "Meta AI", "Keep native WhatsApp, camera controls and imports. Use Talk in Prism for another assistant over Bluetooth.",
-                trailing = { if (!owns) Icon(Icons.Check, "Selected", tint = Mint) }) {
-                if (voice.active) open(VoiceKey)
-                else if (view.mode.switch(if (route == Route.META) Route.META else Route.COMPANION)) context.launchApp(META_PACKAGE)
+            Detail(Icons.Ear, "Hands-free", "Say “Hey Meta” to use your assistant over Bluetooth. English detection runs on your phone.",
+                tint = Lilac) { open(if (voice.active) VoiceKey else HandsFreeKey) }
+            Rule()
+            Detail(Icons.Plug, "Bluetooth pairing", headset?.name ?: "Find glasses or use a connected pair.") {
+                open(if (voice.active) VoiceKey else BluetoothKey)
             }
             Rule()
-            Detail(Icons.Voice, "Prism · ${config.provider.label}",
-                if (connected) "Connected · ${connection.device?.battery?.percent?.let { "$it% battery" } ?: "Ready"}"
-                else if (owns && paired) "Waiting for the glasses. Tap to reconnect."
-                else if (!paired && !canEnroll) "Direct control requires a pairing from Visor. Bluetooth Talk works without one."
-                else "Use your assistant for voice and visual questions. Prism manages the glasses and media.",
-                tint = Lilac, trailing = { if (owns) Icon(Icons.Check, "Selected", tint = Mint) }, action = chooseDirect)
+            Detail(Icons.Chat, "WhatsApp", "Choose how to send and reply.", tint = Mint) { open(MessagesKey) }
+            Rule()
+            Detail(Icons.Glasses, "Meta AI", "Use the original assistant, camera imports and native WhatsApp. Enable the wake phrase in Meta AI.") {
+                if (voice.active) open(VoiceKey)
+                else if (view.mode.switch(Route.META)) context.launchApp(META_PACKAGE)
+            }
         }
+        Section("Advanced device control")
+        Note(if (connected) "Connected to " + config.provider.label + ". Prism manages media and voice."
+            else if (owns && paired) "Waiting for the glasses. Tap to reconnect."
+            else if (!paired && !canEnroll) "Optional. Import an existing controller backup for camera access inside Prism. Bluetooth voice works without a backup."
+            else "Use Prism as the glasses controller for voice and camera access.")
         if (denied) {
             Note("Nearby devices permission is required for a direct connection.")
             Action("Open app permissions", primary = false) { openAppPage(context) }
@@ -193,12 +202,7 @@ internal fun DevicesPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
             paired -> "Switch to Prism"
             canEnroll -> "Set up Prism on glasses"
             else -> "Use a Visor pairing"
-        }, icon = Icons.Glasses, enabled = !voice.active && pairs != null, onClick = chooseDirect)
-        Group {
-            Detail(Icons.Plug, "Bluetooth settings", "Check that calls and audio are enabled for the Wayfarers.") { context.openBluetooth() }
-            Rule()
-            Detail(Icons.Chat, "WhatsApp", "Choose how to send and reply.") { open(MessagesKey) }
-        }
+        }, icon = Icons.Glasses, primary = false, enabled = !voice.active && pairs != null, onClick = chooseDirect)
         Note("The glasses accept one controller at a time. Switching can require reconnecting or pairing again in the app you choose.")
     }
     if (warn) AlertDialog(
@@ -368,7 +372,14 @@ internal fun AccountPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
         if (config.readyForVoice && allowed) {
             Detail(Icons.Bolt, "Voice model", config.answerModel) { open(AssistantSettingsKey) }
             Action("Talk to ${provider.label}", icon = Icons.Voice) { view.mode.selectProvider(provider); open(VoiceKey) }
-            Action("Use on glasses", primary = false, icon = Icons.Glasses) { view.mode.selectProvider(provider); open(DevicesKey) }
+            Action("Use on glasses", primary = false, icon = Icons.Glasses) {
+                view.mode.selectProvider(provider)
+                open(when {
+                    view.mode.route.value == Route.DIRECT -> DevicesKey
+                    view.headset.target.value != null -> HandsFreeKey
+                    else -> BluetoothKey
+                })
+            }
         }
         Group {
             Detail(Icons.Settings, "Advanced settings", "Models, voice, languages, Live AI and custom instructions") { open(AssistantSettingsKey) }

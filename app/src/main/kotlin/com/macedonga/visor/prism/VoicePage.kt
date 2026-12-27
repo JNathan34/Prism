@@ -65,7 +65,8 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
     var notice by remember { mutableStateOf("") }
     var nearby by remember { mutableStateOf(context.allows(Manifest.permission.BLUETOOTH_CONNECT)) }
     var pending by remember { mutableStateOf<AudioChoice?>(null) }
-    val selected = chooseDevice(routes, choice)
+    val preferred by view.headset.target.collectAsStateWithLifecycle()
+    val selected = if (choice == null && preferred != null) preferred?.audio(routes) else chooseDevice(routes, choice)
     val useLive = live && liveReady
     val title = if ((state.active && state.live) || (!state.active && useLive))
         "${config.liveProvider?.label} Live" else label
@@ -99,7 +100,8 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
     }
     if (state.active) {
         PrivateScreen()
-        CallScreen(title, state, draft?.destination == Destination.APP, back, view.talk::toggleMute,
+        CallScreen(if (state.testOnly) "Offline test" else title, state,
+            !state.testOnly && draft?.destination == Destination.APP, back, view.talk::toggleMute,
             view.talk::cut, view.talk::stop) { open(MessagesKey) }
         return
     }
@@ -132,12 +134,15 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
                 Note("Grant microphone access to talk. For the Wayfarers, also allow Nearby devices.")
                 Action("Review permissions", primary = false) { openAppPage(context) }
             }
+            Detail(Icons.Ear, "Hands-free", "Say “Hey Meta” to start each question. English recognition runs on this phone.") {
+                open(HandsFreeKey)
+            }
             Section("Audio", "Refresh") { refresh() }
             Group {
                 if (routes.none { it.bluetooth }) {
                     Detail(Icons.Glasses, if (nearby) "Connect your glasses" else "Find Bluetooth audio",
                         if (nearby) "Turn on Calls for your glasses in Bluetooth settings." else "Allow Nearby devices to use your Wayfarers.") {
-                        if (nearby) context.openBluetooth()
+                        if (nearby) open(BluetoothKey)
                         else permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
                     }
                     Rule()
@@ -203,6 +208,7 @@ internal fun CallScreen(
     val phase = when {
         state.muted -> "Microphone muted"
         state.phase == VoicePhase.OPENING -> "Connecting…"
+        state.phase == VoicePhase.ARMED -> "Say “Hey Meta”"
         state.phase == VoicePhase.THINKING -> "Thinking…"
         state.phase == VoicePhase.SPEAKING -> "Speaking"
         else -> "Listening"
@@ -210,7 +216,7 @@ internal fun CallScreen(
     Box(Modifier.fillMaxSize().background(Ink).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 560.dp).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Header(title, back)
-            Note(state.device, color = Ice)
+            Note(state.device + (state.wake?.let { "  ·  " + it.label } ?: ""), color = Ice)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val orb = (maxHeight * .46f).coerceIn(122.dp, 248.dp)
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 12.dp),
@@ -218,6 +224,7 @@ internal fun CallScreen(
                 SoundOrb(state, Modifier.size(orb))
                 Text(phase, style = Visor.type.title, color = White, fontSize = 26.sp,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                if (state.testOnly && state.heard.isEmpty()) Note("Try “Hey Meta, can you hear me?”")
                 if (state.heard.isNotBlank()) Text(state.heard, style = Visor.type.body, color = Dim, textAlign = TextAlign.Center)
                 if (state.answer.isNotBlank()) Text(state.answer, style = Visor.type.body, color = White, textAlign = TextAlign.Center)
                 if (state.firstSoundMs != null) Note("${state.firstSoundMs} ms to speech after transcription")

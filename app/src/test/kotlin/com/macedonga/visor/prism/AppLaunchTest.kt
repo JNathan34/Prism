@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.macedonga.visor.prism
 
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
 import android.graphics.Bitmap
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -14,6 +19,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.AudioDeviceInfoBuilder
+import org.robolectric.util.ReflectionHelpers
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
@@ -75,6 +83,76 @@ class AppLaunchTest {
             assertEquals(Route.META, view.mode.route.value)
             assertFalse(view.talk.state.value.active)
             assertFalse(view.connection.running.value)
+        }
+    }
+
+    @Test fun newPhoneCanReachHandsFreeWithoutVisorOrPermissions() {
+        ui.onNodeWithText("Pair glasses with Prism").performScrollTo().performClick()
+        ui.onNodeWithText("Pair glasses").assertIsDisplayed()
+        ui.onNodeWithText("Allow Nearby devices").assertIsDisplayed()
+        ui.onNodeWithText("Use a Visor pairing").assertDoesNotExist()
+        capture("bluetooth")
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("Glasses").performClick()
+        ui.onNodeWithText("Hands-free").performClick()
+        ui.onNodeWithText("“Hey Meta”").assertIsDisplayed()
+        ui.onNodeWithText("ChatGPT").assertIsDisplayed()
+        ui.onNodeWithText("30 min").assertIsSelected()
+        capture("handsfree")
+        ui.onNodeWithText("Until stopped").performClick().assertIsSelected()
+        ui.onNodeWithText("Start listening").assertDoesNotExist()
+        ui.onNodeWithText("Choose glasses").performScrollTo().performClick()
+        ui.onNodeWithText("Pair glasses").assertIsDisplayed()
+        ui.runOnIdle {
+            val view = ViewModelProvider(ui.activity)[PrismViewModel::class.java]
+            assertEquals(Route.META, view.mode.route.value)
+            assertNull(view.headset.target.value)
+            assertFalse(view.talk.state.value.active)
+            assertFalse(view.connection.running.value)
+        }
+    }
+
+    private fun simulateCallAudio(address: String) {
+        ui.runOnIdle {
+            val app = ui.activity.application
+            shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+            shadowOf(app.getSystemService(BluetoothManager::class.java).adapter).setState(BluetoothAdapter.STATE_ON)
+            val audio = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO).build()
+            val port = ReflectionHelpers.getField<Any>(audio, "mPort")
+            ReflectionHelpers.setField(port, "mAddress", address)
+            ReflectionHelpers.setField(port, "mName", "Ray-Ban Meta 1234")
+            shadowOf(app.getSystemService(AudioManager::class.java)).setAvailableCommunicationDevices(listOf(audio))
+        }
+        ui.onNodeWithText("Pair glasses with Prism").performScrollTo().performClick()
+        ui.onNodeWithText("Connected for calls").assertIsDisplayed()
+        ui.onNodeWithText("Ray-Ban Meta 1234").performClick()
+        ui.onNodeWithText("Hands-free").assertIsDisplayed()
+    }
+
+    @Test fun connectedGlassesLeadToOfflineCheckAndChatGptWithoutTakingControl() {
+        simulateCallAudio("AA:BB:CC:00:11:22")
+        ui.onNodeWithText("Bluetooth call audio connected").assertIsDisplayed()
+        ui.onNodeWithText("Test “Hey Meta” offline").performScrollTo().assertIsDisplayed()
+        ui.runOnIdle {
+            val view = ViewModelProvider(ui.activity)[PrismViewModel::class.java]
+            assertEquals("AA:BB:CC:00:11:22", view.headset.target.value?.address)
+            assertEquals(Route.META, savedRoute(ui.activity))
+            assertFalse(view.talk.state.value.active)
+        }
+        ui.onNodeWithText("Set up ChatGPT").performScrollTo().performClick()
+        ui.onNodeWithText("Sign in with ChatGPT").assertIsDisplayed()
+        ui.runOnIdle { assertEquals(Route.COMPANION, savedRoute(ui.activity)) }
+    }
+
+    @Test fun hiddenBluetoothAddressIsNeverSavedOrAssignedToTheTile() {
+        simulateCallAudio("02:00:00:00:00:00")
+        ui.onNodeWithText("Connected · Only for this session").assertIsDisplayed()
+        ui.onNodeWithText("Start from Quick Settings").assertDoesNotExist()
+        ui.runOnIdle {
+            val view = ViewModelProvider(ui.activity)[PrismViewModel::class.java]
+            assertNull(view.headset.target.value)
+            assertNull(view.takeOneUse())
+            assertFalse(view.talk.state.value.active)
         }
     }
 

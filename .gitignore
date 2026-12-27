@@ -65,3 +65,7 @@ memory/
 
 # Editor build output (the Kotlin and Java extensions compile into bin/)
 bin/
+
+# Verified speech engine and offline model artifacts
+.prism-deps/
+hs_err_pid*.log

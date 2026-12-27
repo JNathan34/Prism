@@ -15,6 +15,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.core.content.edit
 import com.macedonga.visor.MainActivity
 import com.macedonga.visor.R
 import com.macedonga.visor.core.assistant.AssistantConfigStore
@@ -33,7 +34,8 @@ class TalkTile : TileService() {
         val tile = qsTile ?: return
         val active = talk.state.value.active
         tile.label = getString(R.string.prism_talk)
-        tile.subtitle = if (active) "End conversation" else store.config.value.provider.label
+        val wake = getSharedPreferences("quick_talk", Context.MODE_PRIVATE).contains("wake")
+        tile.subtitle = if (active) "End conversation" else if (wake) "Hey Meta" else store.config.value.provider.label
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.updateTile()
     }
@@ -80,10 +82,15 @@ class TileTalkActivity : ComponentActivity() {
         if (!talk.state.value.active && savedRoute(this) != Route.META && config.enabled &&
             config.readyForVoice && store.allows(config.service) && allows(Manifest.permission.RECORD_AUDIO) &&
             allows(Manifest.permission.BLUETOOTH_CONNECT)) {
-            val target = getSharedPreferences("quick_talk", Context.MODE_PRIVATE).getString("headset", null)
+            val prefs = getSharedPreferences("quick_talk", Context.MODE_PRIVATE)
+            val target = prefs.getString("headset", null)
+            val wake = WakeDuration.entries.firstOrNull { it.name == prefs.getString("wake", null) }
             val audio = audioChoices(this).singleOrNull { it.bluetooth && it.identity == target && target != null }
             // Only reuse the exact Bluetooth address the user marked, never another headset or the phone.
-            if (audio != null) talk.start(audio, live = false)
+            if (audio != null && (!prefs.contains("wake") ||
+                    (wake != null && canShowVoice(this) && savedRoute(this) == Route.COMPANION))) {
+                talk.start(audio, live = false, wake = wake)
+            }
         }
         startActivity(Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -92,10 +99,13 @@ class TileTalkActivity : ComponentActivity() {
     }
 }
 
-internal fun addTalkTile(context: Context, target: AudioChoice?) {
+internal fun addTalkTile(context: Context, target: AudioChoice?, wake: WakeDuration? = null) {
     val settings = context.getSharedPreferences("quick_talk", Context.MODE_PRIVATE)
     val saved = target?.takeIf { it.bluetooth }?.identity
-    settings.edit().putString("headset", saved).apply()
+    settings.edit {
+        putString("headset", saved)
+        putString("wake", wake?.name.takeIf { saved != null })
+    }
     fun tip(text: String) { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }
     if (Build.VERSION.SDK_INT < 33) {
         tip("Add Talk to Prism from Edit in Quick Settings.")
@@ -111,7 +121,10 @@ internal fun addTalkTile(context: Context, target: AudioChoice?) {
                 StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
                     tip(if (saved != null) "Talk shortcut set to ${target.name}." else "The tile opens Talk.")
                 else -> {
-                    settings.edit().remove("headset").apply()
+                    settings.edit {
+                        remove("headset")
+                        remove("wake")
+                    }
                     tip("Add Talk to Prism from Edit in Quick Settings.")
                 }
             }

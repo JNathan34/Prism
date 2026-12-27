@@ -26,6 +26,8 @@ internal class VoiceSwitch(
 
     fun clear() { pending = null }
 
+    fun waiting() = request() != null
+
     fun handles(words: String): Boolean {
         val text = command(words)
         val name = switch.matchEntire(text)?.groupValues?.get(1)?.replace(" ", "")
@@ -50,7 +52,7 @@ internal class VoiceSwitch(
             val normalized = name.replace(" ", "")
             if (normalized in setOf("meta", "metaai")) {
                 return if (direct) "Choose Meta AI on the Prism home screen to release the glasses."
-                else "End Talk, then say Hey Meta. Meta still controls the glasses."
+                else "End the session and enable Hey Meta in Meta AI to switch back."
             }
             aliases[normalized] ?: return null
         }

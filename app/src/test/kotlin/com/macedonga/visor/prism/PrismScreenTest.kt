@@ -113,6 +113,19 @@ class PrismScreenTest {
         picture("tablet")
     }
 
+    @Test fun handsFreeShowsWhichPhraseArmsTheNextTurn() {
+        compose.setContent {
+            VisorTheme {
+                CallScreen("ChatGPT", VoiceState(VoicePhase.ARMED, device = "Wayfarer", wake = WakeDuration.HOUR),
+                    false, {}, {}, {}, {}, {})
+            }
+        }
+        compose.onNodeWithText("Say “Hey Meta”").assertIsDisplayed()
+        compose.onNodeWithText("Interrupt").assertIsNotEnabled()
+        compose.onNodeWithText("End session").assertIsDisplayed()
+        picture("armed-fixture")
+    }
+
     @Test fun voiceControls() {
         var muted = false
         var ended = false

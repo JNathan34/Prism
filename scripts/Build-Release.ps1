@@ -34,6 +34,7 @@ try {
         if ($LASTEXITCODE -or $state) { throw 'Commit the source before requesting an exact source archive.' }
     }
     if (-not $UseExistingBuild) {
+        & (Join-Path $PSScriptRoot 'Prepare-Voice.ps1')
         & (Join-Path $PSScriptRoot 'Build-WhatsApp.ps1') -Abi 'arm64-v8a'
         & .\gradlew.bat :app:testDebugUnitTest :app:assembleRelease --console=plain --max-workers=3
         if ($LASTEXITCODE) { throw 'Android build or tests failed.' }
@@ -89,7 +90,11 @@ try {
     $zip = [IO.Compression.ZipFile]::OpenRead($apk)
     try {
         foreach ($required in @('lib/arm64-v8a/libprismwa.so', 'assets/licenses/agpl-3.0.txt',
-                'assets/licenses/inter-ofl.txt', 'assets/licenses/linked-device.txt')) {
+                'assets/licenses/inter-ofl.txt', 'assets/licenses/linked-device.txt', 'assets/licenses/voice.txt',
+                'lib/arm64-v8a/libsherpa-onnx-jni.so', 'assets/voice/keywords.txt', 'assets/voice/silero_vad.onnx',
+                'assets/voice/wake/encoder.onnx', 'assets/voice/wake/decoder.onnx', 'assets/voice/wake/joiner.onnx',
+                'assets/voice/wake/tokens.txt', 'assets/voice/english/encoder.onnx', 'assets/voice/english/decoder.onnx',
+                'assets/voice/english/joiner.onnx', 'assets/voice/english/tokens.txt')) {
             if ($null -eq $zip.GetEntry($required)) { throw "Missing file in APK: $required" }
         }
     } finally { $zip.Dispose() }

@@ -150,6 +150,8 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
                 entryProvider = entryProvider {
                     entry<PrismKey> { PrismRoute(prism, open) }
                     entry<DevicesKey> { DevicesPage(prism, open, back) }
+                    entry<BluetoothKey> { BluetoothPage(prism, open, back) }
+                    entry<HandsFreeKey> { HandsFreePage(prism, open, back) }
                     entry<TransferKey> { TransferPage(prism, back) }
                     entry<ProvidersKey> { ProvidersPage(prism, open, back) }
                     entry<AccountKey> { AccountPage(prism, open, back) }

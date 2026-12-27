@@ -59,6 +59,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object PrismKey : NavKey
 @Serializable data object DevicesKey : NavKey
+@Serializable data object BluetoothKey : NavKey
+@Serializable data object HandsFreeKey : NavKey
 @Serializable data object TransferKey : NavKey
 @Serializable data object VoiceKey : NavKey
 @Serializable data object ProvidersKey : NavKey
@@ -75,8 +77,18 @@ class PrismViewModel @Inject constructor(
     val mode: PrismMode, val store: AssistantConfigStore, val plan: ChatGptPlan,
     val connection: GlassesConnection, val pairs: Pairs, val talk: TalkController,
     val outbox: WhatsAppOutbox, val transfer: PairingTransfer,
+    val nearby: com.macedonga.visor.setup.NearbyGlasses, val headset: HeadsetPreference,
 ) : ViewModel() {
     init { pairs.refresh() }
+
+    // Never persist an Android audio port ID. It can identify a different device after reconnect.
+    private var oneUse: AudioChoice? = null
+    internal fun chooseAudio(device: AudioChoice) {
+        if (!device.bluetooth) return
+        oneUse = if (headset.save(device.identity, device.name)) null else device
+    }
+
+    internal fun takeOneUse(): AudioChoice? = oneUse.also { oneUse = null }
 
     fun openMeta() = app.launchApp(META_PACKAGE)
 
@@ -104,6 +116,7 @@ class PrismViewModel @Inject constructor(
 internal data class HomeState(
     val route: Route, val selected: Provider?, val ready: Boolean,
     val connected: Boolean, val battery: Long?, val hasPair: Boolean, val calling: Boolean, val draft: Boolean,
+    val handsFree: Boolean = false, val savedBluetooth: Boolean = false, val testOnly: Boolean = false,
 )
 
 private val primaryChoices = listOf(null, Provider.CHATGPT, Provider.GEMINI, Provider.CLAUDE)
@@ -117,6 +130,7 @@ fun PrismRoute(view: PrismViewModel, open: (NavKey) -> Unit) {
     val pairs by view.pairs.stored.collectAsStateWithLifecycle()
     val voice by view.talk.state.collectAsStateWithLifecycle()
     val draft by view.outbox.draft.collectAsStateWithLifecycle()
+    val preferred by view.headset.target.collectAsStateWithLifecycle()
     val chosen = config.provider.takeUnless { route == Route.META }
     val ready = config.readyForVoice && config.enabled && consent[config.service.id] == true
     val connected = route == Route.DIRECT && connection.link == LinkState.READY
@@ -127,7 +141,8 @@ fun PrismRoute(view: PrismViewModel, open: (NavKey) -> Unit) {
     }
     PrismHome(
         HomeState(route, chosen, ready, connected, connection.device?.battery?.percent?.takeIf { connected },
-            !pairs.isNullOrEmpty(), voice.active, draft?.let { it.expires > SystemClock.elapsedRealtime() } == true),
+            !pairs.isNullOrEmpty(), voice.active, draft?.let { it.expires > SystemClock.elapsedRealtime() } == true,
+            voice.active && voice.handsFree, preferred != null, voice.testOnly),
         choose = { view.select(it, open) },
         open = open,
         primary = {
@@ -147,8 +162,10 @@ internal fun PrismHome(
 ) {
     val selected = state.selected
     val options = if (selected in primaryChoices) primaryChoices else primaryChoices.take(3) + selected
+    val pairingFirst = state.route == Route.META && !state.savedBluetooth && !state.calling
     val label = when {
         state.calling -> "Return to conversation"
+        pairingFirst -> "Pair glasses with Prism"
         selected == null -> "Open Meta AI"
         !state.ready -> "Set up ${selected.label}"
         else -> "Talk to ${selected.label}"
@@ -180,16 +197,23 @@ internal fun PrismHome(
                         Spacer(Modifier.height(if (short) 14.dp else 19.dp))
                         Action(label, icon = when {
                             state.calling -> Icons.Voice
+                            pairingFirst -> Icons.Glasses
                             selected == null -> null
                             state.ready -> Icons.Voice
                             else -> Icons.Plug
-                        }, onClick = primary)
-                        if (state.route == Route.COMPANION) {
+                        }, onClick = { if (pairingFirst) open(BluetoothKey) else primary() })
+                        if (state.route != Route.DIRECT && !state.calling) {
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                                .clickable(role = Role.Button) { open(DevicesKey) }
+                                .clickable(role = Role.Button) {
+                                    if (pairingFirst) primary() else open(if (state.savedBluetooth) HandsFreeKey else BluetoothKey)
+                                }
                                 .heightIn(min = 48.dp).padding(horizontal = 5.dp),
                                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                                Text("Use ${selected?.label} for “Hey Meta”", style = Visor.type.label, color = Ice,
+                                Text(when {
+                                    pairingFirst -> "Open Meta AI"
+                                    state.savedBluetooth -> "Hands-free · Hey Meta"
+                                    else -> "Pair glasses with Prism"
+                                }, style = Visor.type.label, color = Ice,
                                     fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f, false))
                                 Icon(Icons.Chevron, null, tint = Ice, modifier = Modifier.size(18.dp))
                             }
@@ -219,7 +243,10 @@ internal fun PrismHome(
 @Composable
 private fun GlassesHero(state: HomeState, short: Boolean, onClick: () -> Unit) {
     val label = when {
-        state.route != Route.DIRECT -> "Hey Meta  ·  Meta AI"
+        state.testOnly -> "Offline microphone test"
+        state.handsFree -> "Hey Meta  ·  ${state.selected?.label}"
+        state.route != Route.DIRECT && state.savedBluetooth -> "Bluetooth  ·  Saved"
+        state.route != Route.DIRECT -> "Bluetooth setup"
         state.connected -> "Hey Meta  ·  ${state.selected?.label}"
         !state.hasPair -> "Set up glasses"
         else -> "Reconnect glasses"
@@ -250,7 +277,7 @@ private fun GlassesHero(state: HomeState, short: Boolean, onClick: () -> Unit) {
             Row(Modifier.padding(horizontal = 18.dp).background(Color(0xFF191D26), CircleShape)
                 .border(1.dp, Color(0x213D70B2), CircleShape).padding(start = 13.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(7.dp).background(if (state.connected) Mint else Ice, CircleShape))
+                Box(Modifier.size(7.dp).background(if (state.connected || state.handsFree) Mint else Ice, CircleShape))
                 Text(label, Modifier.padding(horizontal = 8.dp).weight(1f, false), style = Visor.type.label, color = Color(0xFFD5E4FF))
                 state.battery?.let { Text("$it%", Modifier.padding(end = 4.dp), style = Visor.type.label, color = Mint) }
                 Icon(Icons.Chevron, null, tint = Ice, modifier = Modifier.size(16.dp))

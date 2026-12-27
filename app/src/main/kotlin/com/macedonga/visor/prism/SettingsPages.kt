@@ -38,6 +38,8 @@ internal fun OptionsPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
             Rule()
             Detail(Icons.Mic, "Talk", if (active.active) "Return to voice session" else "Audio device and live voice") { open(VoiceKey) }
             Rule()
+            Detail(Icons.Ear, "Hands-free", "Local “Hey Meta” and Bluetooth audio") { open(if (active.active) VoiceKey else HandsFreeKey) }
+            Rule()
             Detail(Icons.Settings, "Advanced assistant settings", "Languages, voice, instructions and tools") { open(AssistantSettingsKey) }
         }
         Group {
@@ -101,7 +103,7 @@ internal fun CreditsPage(open: (NavKey) -> Unit, back: () -> Unit) {
             Detail(Icons.Archive, "Licences and notices", "GNU AGPL v3 · Prism source accompanies the installer.") { open(NoticesKey) }
         }
         Section("Your data")
-        Note("Talk keeps recent turns in memory for the session. Your chosen provider and Android speech services may process voice or text. The glasses assistant has separate history and memory settings.")
+        Note("Hands-free recognises English locally and sends questions as text to your assistant. Talk keeps recent turns in memory for the session. Your chosen provider and Android speech services may process voice or text. The glasses assistant has separate history and memory settings.")
         Note("Voice sessions stop on loss of the selected audio route, after 90 seconds of inactivity or after 15 minutes. An optional linked device keeps its session on this phone until unlinked.")
         Note("Prism is provided without warranty. Use the official app for firmware updates and for Meta’s own account integrations.")
     }
@@ -112,7 +114,7 @@ internal fun NoticesPage(back: () -> Unit) {
     val context = LocalContext.current
     val notices by produceState<List<String>>(emptyList()) {
         value = withContext(Dispatchers.IO) {
-            listOf("agpl-3.0.txt", "inter-ofl.txt", "linked-device.txt").flatMap { file ->
+            listOf("agpl-3.0.txt", "inter-ofl.txt", "linked-device.txt", "voice.txt").flatMap { file ->
                 context.assets.open("licenses/$file").bufferedReader().use { it.readText() }
                     .split(Regex("\\r?\\n\\s*\\r?\\n")).filter(String::isNotBlank)
             }

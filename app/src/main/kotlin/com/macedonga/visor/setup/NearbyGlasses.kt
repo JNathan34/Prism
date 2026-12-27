@@ -76,7 +76,11 @@ class NearbyGlasses @Inject constructor(@ApplicationContext private val context:
                 val device = result.device
                 val name = record.deviceName ?: runCatching { device.name }.getOrNull() ?: nameOf(advert?.product)
                 if (BAND_NAME.containsMatchIn(name)) return
-                val pair = NearbyPair(device.address, name, result.rssi, advert?.pairing == true, device.bondState == BluetoothDevice.BOND_BONDED)
+                val paired = try { device.bondState == BluetoothDevice.BOND_BONDED } catch (_: SecurityException) {
+                    close(SecurityException("Bluetooth access changed"))
+                    return
+                }
+                val pair = NearbyPair(device.address, name, result.rssi, advert?.pairing == true, paired)
                 synchronized(heard) { heard[device.address] = pair to SystemClock.elapsedRealtime() }
                 publish()
             }
@@ -91,7 +95,7 @@ class NearbyGlasses @Inject constructor(@ApplicationContext private val context:
             while (true) {
                 delay(SWEEP_MS)
                 // Bluetooth turned off stops the scan with no callback.
-                if (adapter?.isEnabled != true) {
+                if (!runCatching { enabled }.getOrDefault(false)) {
                     close(BondFailed(BondFailed.Why.BLUETOOTH_OFF))
                     break
                 }
@@ -127,7 +131,7 @@ class NearbyGlasses @Inject constructor(@ApplicationContext private val context:
         val modern = Build.VERSION.SDK_INT >= 37
         val link = if (modern) null else leLink(device)
         fun letGo() {
-            link?.let { runCatching { it.disconnect() }; it.close() }
+            link?.let { runCatching { it.disconnect() }; runCatching { it.close() } }
         }
         val kept = try {
             awaitBond(adapter, device, before, modern)
@@ -158,12 +162,11 @@ class NearbyGlasses @Inject constructor(@ApplicationContext private val context:
             delay(POLL_MS)
             val state = device.bondState
             val added = adapter.bondedDevices.filter { it.address !in before }
-            if (state == BluetoothDevice.BOND_BONDED || added.isNotEmpty()) {
-                return added.firstOrNull { it.address == device.address }?.address
-                    ?: added.firstOrNull { it.name == device.name }?.address
-                    ?: added.firstOrNull()?.address
-                    ?: device.address
-            }
+            // Another headset could have paired in the same scan window. Never pick the first new bond.
+            added.firstOrNull { it.address == device.address }?.let { return it.address }
+            val name = device.name
+            if (!name.isNullOrBlank()) added.singleOrNull { it.name == name }?.let { return it.address }
+            if (state == BluetoothDevice.BOND_BONDED) return device.address
             if (state == BluetoothDevice.BOND_BONDING) bonding = true
             // Back to none after trying: turned down on the phone or by the glasses.
             if (bonding && state == BluetoothDevice.BOND_NONE) throw BondFailed(BondFailed.Why.REFUSED)
@@ -207,9 +210,14 @@ class NearbyGlasses @Inject constructor(@ApplicationContext private val context:
             }
         }
         val gatt = runCatching { device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE) }.getOrNull() ?: return null
-        if (withTimeoutOrNull(LINK_MS) { up.await() } == true) return gatt
-        gatt.close()
-        return null
+        var connected = false
+        try {
+            connected = withTimeoutOrNull(LINK_MS) { up.await() } == true
+            return gatt.takeIf { connected }
+        } finally {
+            // Leaving the screen during discovery must not leak a pending GATT connection.
+            if (!connected) runCatching { gatt.close() }
+        }
     }
 
     /**

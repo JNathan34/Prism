@@ -7,7 +7,7 @@ The repository contains the Android app, the common Visor modules it uses, the n
 - A current Windows PowerShell session with Git and Java. The tested JDK is the JetBrains runtime bundled with Android Studio (Java 25). The app targets Java 17 bytecode.
 - Android SDK platform 37, Build Tools 36.0.0 and platform-tools. Use Android Studio's SDK Manager. Set `ANDROID_HOME` to the SDK directory.
 - Android NDK r29 and Go 1.27.5 for the optional WhatsApp client. Set `ANDROID_NDK_HOME` and add Go to PATH. The script uses the Windows x64 host toolchain.
-- Internet access for the first Gradle, Go and Robolectric dependency downloads. There is no custom build server. The Gradle wrapper and version catalogue select dependencies.
+- Internet access for the first Gradle, Go, speech model and Robolectric dependency downloads. There is no custom build server. The Gradle wrapper and version catalogue select dependencies.
 
 Example environment for Android Studio's default folders, assuming the NDK was installed from its SDK Manager.
 
@@ -33,16 +33,21 @@ try {
 } finally {
     Pop-Location
 }
+.\scripts\Prepare-Voice.ps1
 .\scripts\Build-WhatsApp.ps1
 .\gradlew.bat :app:testDebugUnitTest :app:assembleRelease --console=plain --max-workers=4
 .\gradlew.bat :app:lintRelease --no-parallel --max-workers=1 --no-configuration-cache --console=plain
 ```
 
+Run **Prepare-Voice** before opening a fresh checkout in Android Studio. The script uses Windows curl.exe and tar.exe to fetch the Android speech engine and three models from public releases. SHA-256 digests are checked before extraction. Only the Android library and selected runtime data enter the APK. The checked dependencies are cached in %LOCALAPPDATA%\Prism\WakeTools and staged under .prism-deps. Gradle clean preserves them. The release script performs this step automatically. The phone needs no model downloads from Prism.
+
+To test actual speech, run **.\scripts\Test-Wake.ps1** in Windows PowerShell 5.1 on an x64 machine with at least one installed English desktop voice. It uses SAPI to generate synthetic recordings locally and loads the matching verified Windows native runtime into the optional OfflineWakeTest. It exercises keyword detection, utterance endpoints, transcription and confirmation. It never opens the microphone or accesses a real provider. The normal Gradle suite skips that native test unless PRISM_VOICE_FIXTURES is set.
+
 With CGO enabled and a Windows C compiler such as LLVM-MinGW on PATH, the Go suite also runs an offline SQLite lifecycle test. For that host test use `$env:CGO_ENABLED = "1"` and `$env:CC = "clang.exe"` before running `go test`. Also run `go test -race -count=2 ./...` inside the Go module to check for concurrency problems.
 
 Run lint separately. Simultaneous analysis of the same Kotlin files by the regular and release lint tasks can encounter a disposed Kotlin analysis pointer. The standalone command runs the detectors with no added suppressions.
 
-The native build generates `app/build/prismJni` for ARM64 and x86-64. A Gradle clean removes these files. Re-run the native build after cleaning or changing Go sources. A fresh checkout with only `gradlew.bat :app:assembleDebug` can use drafts and notification replies without Go. The linked-device option needs the native library. Development builds can record protocol frames and expose test controls. Keep them off personal accounts.
+The native build generates `app/build/prismJni` for ARM64 and x86-64. A Gradle clean removes these files. Re-run the native build after cleaning or changing Go sources. After Prepare-Voice, a checkout built with `gradlew.bat :app:assembleDebug` can use drafts and notification replies without Go. The linked-device option needs the native library. Development builds can record protocol frames and expose test controls. Keep them off personal accounts.
 
 Go dependency notices are checked in. When changing the dependency graph, run `scripts/Write-WhatsAppNotices.ps1` after downloading the pinned modules and review the updated notices.
 
@@ -58,7 +63,7 @@ This writes the installer and its SHA-256 checksum under `build/release`. A fres
 
 For subsequent builds, run `scripts/Build-Release.ps1` without switches. It compiles the ARM64 library, runs the Android tests and builds the release before signing. `-UseExistingBuild` skips compilation and assumes current outputs. `-IncludeSource` adds a matching source ZIP from a clean Git commit. It needs a Git checkout. A source archive without the Git metadata can still build and sign without this switch. Use `-Output` to choose the destination folder.
 
-The script checks the application ID, signature, 16 KB zip alignment and presence of the native WhatsApp component. The release has code 1, version 0.1.0, minimum API level 31 and target API level 37. Standard Talk requires Android 13 or newer and a working speech recogniser. No provider tokens or Meta app setup credentials are needed to compile the default package.
+The script checks the application ID, signature, 16 KB zip alignment and presence of the native WhatsApp and offline speech components. The release has code 2, version 0.2.0, minimum API level 31 and target API level 37. Standard Talk requires Android 13 or newer and a working speech recogniser. No provider tokens or Meta app setup credentials are needed to compile the default package.
 
 ## Update
 
