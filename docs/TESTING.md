@@ -33,6 +33,12 @@ A development comparison used two fixed sets of synthetic speech, 276 and 180 cl
 
 After tightening the wake check and updating local assistant name matching, the same two development sets produced the requested proposal on 106 of 132 assistant changes. The remaining 26 produced no proposal. None proposed a different assistant. None of the 186 non-wake clips opened a question or prompt. These were tuning samples. Real-world accuracy is unknown. A spoken change still requires “Confirm switch”.
 
+### Continuous background noise
+
+The detector measures the quietest adjacent pair of frames in each second and keeps recent samples locally. A single silent packet cannot lower the noise estimate. When a link has steady hiss, the detector can rest between utterances. At the next onset it checks two time offsets against the same keyword model. It still verifies the wake phrase with speech recognition. In a continuously loud environment Prism renews the keyword stream with overlapping audio every 30 seconds.
+
+In a desktop diagnostic using the Android Kotlin logic and matching Windows JNI library, 24 hours of accelerated continuous synthetic hiss with the same recorded question mixed in every 15 minutes produced 96 of 96 expected transcripts and no prompts from hiss alone. The hour-long version is in OfflineWakeTest. With a 20 ms dropout every second and varied timing around the renewal point, the same question was understood in 12 out of 12 trials. The earlier fixed threshold missed all four questions in its first hour. With two voices at three speeds, 82 of 84 noisy requests produced a prompt or a question containing the expected key word. No unrelated clip in that noisy set of 72 prompted. This checks the speech algorithm only. It does not measure real-time battery life, Android service survival, music, wind, traffic or Bluetooth reliability.
+
 ## Regression checks
 
 Run the full suite with the Windows speech fixtures enabled. A normal build without these fixtures skips the desktop JNI checks. Run release lint separately. Verify the release certificate against the previous APK, check the version, permissions, alignment and archive contents, then rebuild the exact source ZIP with the [build instructions](BUILD.md). Check **Setup & permissions** and **Customise Prism** on a real phone as well.

@@ -116,6 +116,10 @@ internal class WakeEngine(
     private var stage = Stage.OFF
     private var elapsed = 0
     private var quiet = 0
+    private var noiseSamples = 0
+    private var quietest = Int.MAX_VALUE
+    private var previousPeak = 0
+    private var threshold = QUIET_PEAK
     private var used = 0
     private var head = 0
     private var windowSize = 0
@@ -124,6 +128,8 @@ internal class WakeEngine(
     private val frame = FloatArray(320)
     private val features = FeatureConfig(sampleRate = RATE, featureDim = 80)
     private var keywordStream: OnlineStream? = null
+    private var shiftedStream: OnlineStream? = null
+    private var keywordSamples = 0
     // Only used after wake detection or in a conversation started by the user. Keep one second
     // of recent VAD input so we can decode earlier blocks while the person is still speaking.
     private val recent = FloatArray(32 * window.size)
@@ -169,8 +175,7 @@ internal class WakeEngine(
 
     fun pause() {
         stage = Stage.OFF
-        keywordStream?.release()
-        keywordStream = null
+        releaseKeywords()
         if (this::vad.isInitialized) {
             vad.clear()
             vad.reset()
@@ -179,6 +184,10 @@ internal class WakeEngine(
         head = 0
         elapsed = 0
         quiet = 0
+        noiseSamples = 0
+        quietest = Int.MAX_VALUE
+        previousPeak = 0
+        threshold = QUIET_PEAK
         windowSize = 0
         partial?.release()
         partial = null
@@ -204,6 +213,44 @@ internal class WakeEngine(
         }
     }
 
+    /**
+     * A call link can have continuous hiss above the quiet threshold. Adapt only to a full
+     * second of sustained sound. A single loud frame or a brief voice cannot raise the gate.
+     * Retain the lead-in in the ring even when the keyword decoder is asleep.
+     */
+    private fun speechOnset(pcm: ShortArray): Int {
+        var peak = 0
+        for (sample in pcm) peak = maxOf(peak, kotlin.math.abs(sample.toInt()))
+        val limit = threshold
+        // A missing 20 ms Bluetooth packet can arrive as zeros. Measure adjacent frames
+        // together so one dropout cannot make a noisy room look completely silent.
+        quietest = minOf(quietest, maxOf(previousPeak, peak))
+        previousPeak = peak
+        noiseSamples += pcm.size
+        if (noiseSamples >= RATE) {
+            threshold = (quietest * 3 / 2).coerceIn(QUIET_PEAK, 960)
+            quietest = Int.MAX_VALUE
+            noiseSamples = 0
+        }
+        return if (peak <= limit) -1 else pcm.indexOfFirst { it > limit || it < -limit }
+    }
+
+    private fun releaseKeywords() {
+        keywordStream?.release()
+        keywordStream = null
+        shiftedStream?.release()
+        shiftedStream = null
+        keywordSamples = 0
+    }
+
+    private fun heardKeyword(stream: OnlineStream): Boolean {
+        while (spotter.isReady(stream)) {
+            spotter.decode(stream)
+            if (spotter.getResult(stream).keyword.isNotBlank()) return true
+        }
+        return false
+    }
+
     fun feed(pcm: ShortArray): WakeEvent? {
         if (stage == Stage.OFF) return null
         val block = if (pcm.size == frame.size) frame else FloatArray(pcm.size)
@@ -214,25 +261,30 @@ internal class WakeEngine(
                 if (++head == ring.size) head = 0
             }
             used = minOf(ring.size, used + block.size)
-            val onset = pcm.indexOfFirst { it > QUIET_PEAK || it < -QUIET_PEAK }
+            val onset = speechOnset(pcm)
             if (onset < 0) {
                 if (keywordStream == null) return null
                 quiet += pcm.size
                 if (quiet >= RATE) {
-                    keywordStream?.release()
-                    keywordStream = null
+                    releaseKeywords()
                     return null
                 }
             } else quiet = 0
+            // When the background never goes quiet, renew the detector with the full rolling
+            // two seconds. The overlap keeps a wake phrase spanning the boundary intact.
+            val renew = keywordSamples >= RATE * 30
+            if (renew) releaseKeywords()
             val stream = keywordStream
             if (stream == null) {
                 // Keep the natural start of a fresh connection. After a quiet stretch, align
                 // both decoders to the onset instead of the time the glasses connected.
-                val idle = used >= RATE
+                val idle = !renew && used >= RATE
+                val noisy = idle && threshold > QUIET_PEAK
+                val prefix = if (noisy) NOISY_LEAD else LEAD
                 val tail = pcm.size - onset
                 // Rewind to a full 10 ms feature frame. A few noisy samples at the start of
                 // a Bluetooth packet should not shift every keyword feature that follows.
-                val lead = FloatArray(if (idle) minOf(used, LEAD + tail + onset % HOP) else used)
+                val lead = FloatArray(if (idle) minOf(used, prefix + tail + onset % HOP) else used)
                 if (idle) used = minOf(used, SPEECH_LEAD + tail)
                 val start = (head + ring.size - lead.size) % ring.size
                 val first = minOf(lead.size, ring.size - start)
@@ -240,13 +292,21 @@ internal class WakeEngine(
                 if (first < lead.size) ring.copyInto(lead, first, 0, lead.size - first)
                 keywordStream = spotter.createStream("")
                 checkNotNull(keywordStream).acceptWaveform(lead, RATE)
-            } else stream.acceptWaveform(block, RATE)
-            val active = checkNotNull(keywordStream)
-            while (spotter.isReady(active)) {
-                spotter.decode(active)
-                if (spotter.getResult(active).keyword.isBlank()) continue
-                active.release()
-                keywordStream = null
+                keywordSamples = lead.size
+                // Steady hiss makes the keyword model sensitive to where its first audio
+                // block starts. Briefly check a second alignment with the same model. The
+                // speech and wake-phrase verification below still have to agree.
+                if ((noisy || renew) && lead.size > NOISE_SHIFT) {
+                    shiftedStream = spotter.createStream("")
+                    checkNotNull(shiftedStream).acceptWaveform(lead.copyOfRange(NOISE_SHIFT, lead.size), RATE)
+                }
+            } else {
+                stream.acceptWaveform(block, RATE)
+                shiftedStream?.acceptWaveform(block, RATE)
+                keywordSamples += block.size
+            }
+            if (heardKeyword(checkNotNull(keywordStream)) || shiftedStream?.let(::heardKeyword) == true) {
+                releaseKeywords()
                 stage = Stage.FIRST
                 var at = (head + ring.size - used) % ring.size
                 repeat(used) {
@@ -255,6 +315,10 @@ internal class WakeEngine(
                 }
                 ring.fill(0f)
                 return WakeEvent.Detected
+            }
+            if (shiftedStream != null && keywordSamples >= RATE * 3) {
+                shiftedStream?.release()
+                shiftedStream = null
             }
             return null
         }
@@ -377,6 +441,8 @@ internal class WakeEngine(
         const val ASR_LEAD = 2500
         const val MIN_SPEECH = 2080 // 130 ms at 16 kHz
         const val HOP = RATE / 100
+        const val NOISY_LEAD = 68 * HOP
+        const val NOISE_SHIFT = 12 * HOP
         const val QUIET_PEAK = 160 // Under -46 dBFS. Samples still stay in the local ring.
         const val LEAD = 6400 // 400 ms of past audio. No delay is added to the user's speech.
         const val SPEECH_LEAD = 8320 // Give the speech detector another 120 ms of context.

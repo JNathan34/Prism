@@ -247,6 +247,58 @@ class OfflineWakeTest {
         }
     }
 
+    @Test fun firstQuestionAfterLongStretchesOfContinuousHeadsetNoise() {
+        val (assets, keywords, clips) = fixtures()
+        val question = samples(clips.first { it.name.endsWith("_0_1.wav") })
+        val random = java.util.SplittableRandom(49159)
+        val noise = ShortArray(320)
+        // Accelerate a full hour of low constant hiss. Include the same interference over
+        // speech, with an ordinary question every fifteen minutes and no stream of real audio.
+        fun hiss() = random.nextInt(-280, 281)
+        var complete = 0
+        WakeEngine(null, assets, keywords).use { engine ->
+            repeat(4) {
+                engine.arm()
+                repeat(15 * 60 * 50) {
+                    for (i in noise.indices) noise[i] = hiss().toShort()
+                    assertNull(engine.feed(noise))
+                }
+                val noisy = ShortArray(question.size) { (question[it] + hiss()).toShort() }
+                val result = feed(engine, noisy)
+                if (result.any { it is WakeEvent.Question && !it.localOnly &&
+                        it.words.lowercase().trimEnd('.', '!', '?') == "what time is it" }) complete++
+            }
+        }
+        println("Kotlin synthetic test. First questions following continuous background noise $complete/4")
+        assertTrue("Missed the first question after sustained noise", complete >= 3)
+    }
+
+    @Test fun oneSilentFramePerSecondDoesNotHideTheFirstRequest() {
+        val (assets, keywords, clips) = fixtures()
+        val question = samples(clips.first { it.name.endsWith("_0_1.wav") })
+        val random = java.util.SplittableRandom(49159)
+        val frame = ShortArray(320)
+        var complete = 0
+        WakeEngine(null, assets, keywords).use { engine ->
+            repeat(12) { run ->
+                engine.arm()
+                // Vary the onset around the keyword stream renewal boundary. A missing
+                // 20 ms frame in each second should not keep the detector awake indefinitely.
+                repeat(1_440 + run * 4) { index ->
+                    for (i in frame.indices) frame[i] = random.nextInt(-280, 281).toShort()
+                    if (index % 50 == 0) frame.fill(0)
+                    assertNull(engine.feed(frame))
+                }
+                val noisy = ShortArray(question.size) { (question[it] + random.nextInt(-280, 281)).toShort() }
+                val result = feed(engine, noisy)
+                if (result.any { it is WakeEvent.Question && !it.localOnly &&
+                        it.words.lowercase().trimEnd('.', '!', '?') == "what time is it" }) complete++
+            }
+        }
+        println("Kotlin synthetic test. First questions with isolated silent packets $complete/12")
+        assertTrue("Missed the first question after brief audio dropouts", complete >= 10)
+    }
+
     @Test fun firstWakeAfterQuietAndAfterReconnecting() {
         val (assets, keywords, clips) = fixtures()
         val question = samples(clips.first { it.name.endsWith("_0_2.wav") })
