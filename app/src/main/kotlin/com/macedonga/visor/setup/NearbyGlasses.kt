@@ -286,11 +286,21 @@ class NearbyGlasses @Inject constructor(@ApplicationContext private val context:
         } else {
             null
         }
-        scanner.startScan(filters, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
+        try {
+            scanner.startScan(filters, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
+        } catch (_: SecurityException) {
+            return null
+        }
         try {
             if (first) withTimeoutOrNull(millis) { any.await() } else delay(millis)
         } finally {
-            runCatching { scanner.stopScan(callback) }
+            try {
+                scanner.stopScan(callback)
+            } catch (_: SecurityException) {
+                // Bluetooth permission was withdrawn while scanning.
+            } catch (_: IllegalStateException) {
+                // Bluetooth was turned off.
+            }
         }
         return synchronized(heard) { heard.maxByOrNull { (_, v) -> (if (v.first) 1_000 else 0) + v.second }?.key }
     }

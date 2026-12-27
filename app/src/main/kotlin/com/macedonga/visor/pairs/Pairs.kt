@@ -1,5 +1,6 @@
 package com.macedonga.visor.pairs
 
+import com.macedonga.visor.prism.directGlasses
 import android.content.Context
 import com.macedonga.visor.connection.AndroidTransportFactory
 import com.macedonga.visor.connection.GlassesService
@@ -82,6 +83,7 @@ class Pairs @Inject constructor(
 
     /** A quick look at [serial], a pair that is not connected: at most once a minute, never during a Live or an import. */
     fun peek(serial: String) {
+        if (!context.directGlasses()) return
         if (serial == connection.state.value.target?.serial || (serial == connection.pair.value && connection.running.value)) return
         if (live.usingWifi || media.importing.value) return
         val now = System.currentTimeMillis()

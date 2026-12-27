@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
+import com.macedonga.visor.prism.directGlasses
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -163,6 +164,10 @@ class GlassesService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!directGlasses()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         createNotificationChannel(this)
         running = true
         if (intent?.action == ACTION_STOP_LIVE) {
@@ -445,7 +450,7 @@ class GlassesService : Service() {
 
         /** With Visor in front: let the running service hear in the background too. */
         fun hearInBackground(context: Context) {
-            if (!running || stoppedByUser || !bluetoothAllowed(context) || !context.allows(Manifest.permission.RECORD_AUDIO)) return
+            if (!context.directGlasses() || !running || stoppedByUser || !bluetoothAllowed(context) || !context.allows(Manifest.permission.RECORD_AUDIO)) return
             runCatching { context.startForegroundService(Intent(context, GlassesService::class.java).setAction(ACTION_HEAR)) }
         }
 
@@ -481,8 +486,8 @@ class GlassesService : Service() {
             private set
 
         fun start(context: Context, target: GlassesTarget? = null) {
+            if (!context.directGlasses() || !bluetoothAllowed(context)) return
             stoppedByUser = false
-            if (!bluetoothAllowed(context)) return
             val intent = Intent(context, GlassesService::class.java)
             if (target != null) (target.link as? GlassesLink.Bluetooth)?.let { intent.putExtra(EXTRA_SERIAL, target.serial).putExtra(EXTRA_ADDRESS, it.address) }
             context.startForegroundService(intent)
@@ -490,15 +495,15 @@ class GlassesService : Service() {
 
         /** Start the service, or have the running one try the glasses again now. */
         fun reconnect(context: Context) {
+            if (!context.directGlasses() || !bluetoothAllowed(context)) return
             stoppedByUser = false
-            if (!bluetoothAllowed(context)) return
             context.startForegroundService(Intent(context, GlassesService::class.java).setAction(ACTION_RECONNECT))
         }
 
         /** Start the service, or restart its session so newly restored keys take effect. */
         fun reload(context: Context, target: GlassesTarget? = null) {
+            if (!context.directGlasses() || !bluetoothAllowed(context)) return
             stoppedByUser = false
-            if (!bluetoothAllowed(context)) return
             val intent = Intent(context, GlassesService::class.java).setAction(ACTION_RELOAD)
             if (target != null) (target.link as? GlassesLink.Bluetooth)?.let { intent.putExtra(EXTRA_SERIAL, target.serial).putExtra(EXTRA_ADDRESS, it.address) }
             context.startForegroundService(intent)

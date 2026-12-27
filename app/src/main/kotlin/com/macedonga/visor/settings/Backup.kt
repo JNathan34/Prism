@@ -8,7 +8,6 @@ import com.macedonga.visor.band.BandRecord
 import com.macedonga.visor.band.Bands
 import com.macedonga.visor.connection.GlassesService
 import com.macedonga.visor.core.assistant.AssistantConfigStore
-import com.macedonga.visor.core.assistant.ChatGptPlan
 import com.macedonga.visor.core.assistant.mcp.McpStore
 import com.macedonga.visor.core.assistant.restoreBackup
 import com.macedonga.visor.core.assistant.toBackup
@@ -74,7 +73,6 @@ class Backups @Inject constructor(
     private val settings: GlassesSettings,
     private val connection: GlassesConnection,
     private val assistant: AssistantConfigStore,
-    private val chatGpt: ChatGptPlan,
     private val notify: NotifyChoice,
     private val apps: NotifyApps,
     private val import: ImportChoice,
@@ -193,7 +191,6 @@ class Backups @Inject constructor(
         if (bandList.length() > 0) creds.put("bands", bandList)
 
         toolkit.exportState()?.let { creds.put("toolkit", it) }
-        chatGpt.exportState()?.let { creds.put("chatGptPlan", it) }
 
         if (spotify.clientId.isNotEmpty() || spotify.clientSecret.isNotEmpty()) {
             creds.put("spotify", JSONObject().put("clientId", spotify.clientId).put("clientSecret", spotify.clientSecret))
@@ -436,7 +433,6 @@ class Backups @Inject constructor(
         }
 
         creds.optJSONObject("toolkit")?.let { toolkit.importState(it) }
-        creds.optJSONObject("chatGptPlan")?.let { chatGpt.importState(it) }
 
         creds.optJSONObject("spotify")?.let { s ->
             if (s.has("clientId")) spotify.clientId = s.optString("clientId")

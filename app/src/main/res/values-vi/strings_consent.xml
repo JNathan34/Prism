@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ai_consent_title">Gửi câu hỏi đến %1$s?</string>
-    <string name="ai_consent_text">Để trả lời, Visor gửi đến %1$s những gì mỗi câu hỏi cần:</string>
+    <string name="ai_consent_text">Để trả lời, Prism gửi đến %1$s những gì mỗi câu hỏi cần:</string>
     <string name="ai_consent_words">Điều bạn hỏi, dưới dạng chữ hoặc âm thanh</string>
     <string name="ai_consent_photo">Ảnh từ kính, khi câu hỏi cần</string>
     <string name="ai_consent_memory">Những điều trợ lý ghi nhớ về bạn</string>

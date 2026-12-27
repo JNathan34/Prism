@@ -1,7 +1,7 @@
 package com.macedonga.visor.core.assistant
 
 /** The Claude model asked when none is set. */
-const val DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5"
+const val DEFAULT_CLAUDE_MODEL = "claude-haiku-5-5"
 
 internal const val OPENAI_API = "https://api.openai.com/v1"
 

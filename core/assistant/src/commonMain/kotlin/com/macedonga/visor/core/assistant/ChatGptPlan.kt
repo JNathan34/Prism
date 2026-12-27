@@ -11,6 +11,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -30,7 +33,14 @@ import kotlinx.coroutines.withTimeoutOrNull
  * open-source apps: a public client registered on first sign-in, PKCE, a loopback redirect on 127.0.0.1, then the
  * Responses API with the access token, streamed and stored nowhere. Its tokens are kept in [prefs].
  */
-class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigStore) : ChatGptAccount {
+class ChatGptPlan(
+    private val prefs: Prefs, private val store: AssistantConfigStore,
+    private val verifySignature: suspend (String) -> Unit = { error("A platform identity verifier is required") },
+) : ChatGptAccount {
+    private val accountLock = Any()
+    private val _revocationPending = MutableStateFlow(false)
+    val revocationPending = _revocationPending.asStateFlow()
+    @Volatile private var revision = 0L
 
     /** Where a sign-in stands. [Waiting.url] is the page to open in the browser. */
     sealed interface SignIn {
@@ -66,7 +76,7 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
     private val _notShared = MutableStateFlow(false)
 
     /**
-     * ChatGPT answered that it does not share the plan with Visor (subscription_sharing_user_not_eligible): in #103 the
+     * ChatGPT answered that it does not share the plan with Prism (subscription_sharing_user_not_eligible): in #103 the
      * app's usage setting in ChatGPT, switched off and on again, made it share. OpenAI asks apps to say so, not to sign
      * in again; the sign-in and its registration stay, since the usage setting belongs to the registration.
      */
@@ -110,11 +120,11 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
 
     /**
      * Signs in as a new app, with no account suggested. The registration belongs to the account and workspace it was
-     * made in, and OpenAI's page refuses it for others without telling Visor (#220).
+     * made in, and OpenAI's page refuses it for others without telling Prism (#220).
      */
     fun startAnew() {
         signOut()
-        prefs.edit().remove(CLIENT).remove(EMAIL).apply()
+        prefs.edit().remove(CLIENT).remove(EMAIL).remove(SUBJECT).apply()
         _registered.value = false
         note("forgot the app id, to sign in with another account")
         start()
@@ -131,7 +141,7 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
             val verifier = OAuth.secret(64)
             val asked = buildList {
                 add("client_id" to (known ?: DYNAMIC_CLIENT))
-                if (known == null) add("agent_name_hint" to "Visor")
+                if (known == null) add("agent_name_hint" to "Prism")
                 add("ext_agent_host_id" to hostId())
                 add("response_type" to "code")
                 add("redirect_uri" to redirect)
@@ -141,7 +151,10 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
                 add("nonce" to nonce)
                 add("code_challenge" to OAuth.challengeOf(verifier))
                 add("code_challenge_method" to "S256")
-                prefs.getString(EMAIL, null)?.let { add("login_hint" to it) }
+                if (known != null) {
+                    prefs.getString(EMAIL, null)?.takeIf { '@' in it }?.let { add("login_hint" to it) }
+                    prefs.getString(ID_TOKEN, null)?.takeIf { it.isNotBlank() }?.let { add("id_token_hint" to it) }
+                }
             }
             val page = AUTHORIZE + "?" + asked.joinToString("&") { (k, v) -> uriEncode(k) + "=" + uriEncode(v) }
             note("signing in " + (if (known == null) "as a new app" else "as app $known") + ", back on port ${socket.port}")
@@ -168,6 +181,8 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
             note("the browser came back" + (issued?.let { ", app id $it" } ?: ", no app id"))
             check(known == null || issued == null || issued == known) { "the answer came for another app ($issued)" }
             val client = known ?: issued ?: error("no app id came back")
+            check(client.isNotBlank() && client != DYNAMIC_CLIENT && client.length <= 256) { "invalid client registration" }
+            currentCoroutineContext().ensureActive()
             prefs.edit().putString(CLIENT, client).apply()
             _registered.value = true
             val code = param(uri, "code") ?: error("no code came back")
@@ -175,32 +190,46 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
                 "grant_type" to "authorization_code", "client_id" to client, "code" to code, "code_verifier" to verifier,
                 "redirect_uri" to redirect, "resource" to OPENAI_API,
             )
-            val granted = t.optString("scope").ifEmpty { queryParameter(uri, "scope").orEmpty() }
+            val granted = t.optString("scope")
             if (USE_SCOPE !in granted.split(' ', '+')) {
                 note("signed in, but the plan was not granted (scope: $granted)")
                 _signIn.value = SignIn.Failed(Why.NOT_ELIGIBLE)
                 return
             }
-            val claims = idClaims(t.optString("id_token"))
-            // Straight from the token endpoint over TLS (OIDC Core 3.1.3.7): the claims are checked, not the signature.
-            check(claims.optString("nonce") == nonce) { "the sign-in was not this one" }
-            check(audience(claims).contains(client)) { "the sign-in was for another app" }
-            check(claims.optString("iss").startsWith(ISSUER)) { "the sign-in came from ${claims.optString("iss")}" }
-            keep(t)
+            val identity = t.getString("id_token")
+            verifySignature(identity)
+            val claims = idClaims(identity)
+            val subject = claims.getString("sub")
+            check(subject.isNotBlank() && claims.optString("nonce") == nonce) { "unexpected sign-in" }
+            val audiences = audience(claims)
+            check(client in audiences && (audiences.size == 1 || claims.optString("azp") == client)) { "unexpected audience" }
+            if (claims.has("azp")) check(claims.optString("azp") == client)
+            check(claims.optString("iss") == ISSUER) { "unexpected issuer" }
+            val now = currentTimeMillis() / 1_000L
+            check(claims.optLong("exp", 0L) > now && claims.optLong("nbf", 0L) <= now + 60L) { "identity expired" }
+            check(claims.optLong("iat", 0L) in 1L..(now + 60L)) { "invalid identity issue date" }
+            val prior = prefs.getString(SUBJECT, null)
+            check(prior == null || prior == subject) { "choose Use another account to change accounts" }
+            check(t.optString("refresh_token").isNotBlank()) { "missing renewable session" }
             val email = claims.optString("email").ifEmpty { claims.optString("name") }.ifEmpty { "ChatGPT" }
-            prefs.edit().putString(EMAIL, email).putString(ID_TOKEN, t.optString("id_token")).apply()
+            val coroutine = currentCoroutineContext()
+            synchronized(accountLock) {
+                coroutine.ensureActive()
+                revision++
+                keep(t, email, subject)
+                _limited.value = false
+                _notShared.value = false
+                store.update { it.copy(chatGpt = email) }
+                _signIn.value = SignIn.Idle
+            }
             note("signed in")
-            _limited.value = false
-            _notShared.value = false
-            store.update { it.copy(chatGpt = email) }
-            _signIn.value = SignIn.Idle
         } finally {
             runCatching { socket.close() }
         }
     }
 
     /**
-     * Back in Visor while the page was still waiting: the person left it, so nothing waits on screen. The listener
+     * Back in Prism while the page was still waiting: the person left it, so nothing waits on screen. The listener
      * stays, so a sign-in finished in the browser after all still counts.
      */
     fun leftBrowser() {
@@ -222,59 +251,38 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
         _signIn.value = SignIn.Idle
     }
 
-    /** Forgets the tokens; the app's registration stays, so signing in again is one consent. */
+    /** Stop local use immediately. A rotating token that finishes late cannot restore this session. */
     fun signOut() {
         cancel()
-        prefs.edit().remove(ACCESS).remove(REFRESH).remove(EXPIRES).remove(ID_TOKEN).apply()
-        _limited.value = false
-        _notShared.value = false
-        store.update { it.copy(chatGpt = "") }
+        val (client, renewable) = synchronized(accountLock) {
+            revision++
+            val before = prefs.getString(CLIENT, null) to prefs.getString(REFRESH, null)
+            prefs.edit().remove(ACCESS).remove(REFRESH).remove(EXPIRES).remove(ID_TOKEN).remove(GRANTED).remove(EMAIL).apply()
+            _limited.value = false
+            _notShared.value = false
+            store.update { it.copy(chatGpt = "") }
+            before
+        }
+        if (!client.isNullOrEmpty() && !renewable.isNullOrEmpty()) revoke(client, renewable)
     }
 
-    /** The ChatGPT plan registration and tokens for an encrypted backup, or null when never set up. */
-    fun exportState(): JSONObject? {
-        val client = prefs.getString(CLIENT, null).orEmpty()
-        val access = prefs.getString(ACCESS, null).orEmpty()
-        val refresh = prefs.getString(REFRESH, null).orEmpty()
-        if (client.isEmpty() && access.isEmpty() && refresh.isEmpty()) return null
-        return JSONObject()
-            .put(HOST, prefs.getString(HOST, null).orEmpty())
-            .put(CLIENT, client)
-            .put(ACCESS, access)
-            .put(REFRESH, refresh)
-            .put(EXPIRES, prefs.getLong(EXPIRES, 0L))
-            .put(ID_TOKEN, prefs.getString(ID_TOKEN, null).orEmpty())
-            .put(EMAIL, prefs.getString(EMAIL, null).orEmpty())
-            .put(NOTE, prefs.getBoolean(NOTE, false))
-    }
-
-    /** Restores ChatGPT plan registration and tokens from an encrypted backup. */
-    fun importState(o: JSONObject) {
-        cancel()
-        val editor = prefs.edit()
-        fun keepStr(key: String) {
-            val v = o.optString(key)
-            if (v.isNotEmpty()) editor.putString(key, v)
-        }
-        keepStr(HOST)
-        keepStr(CLIENT)
-        keepStr(ACCESS)
-        keepStr(REFRESH)
-        keepStr(ID_TOKEN)
-        keepStr(EMAIL)
-        if (o.has(EXPIRES)) editor.putLong(EXPIRES, o.optLong(EXPIRES, 0L))
-        if (o.has(NOTE)) {
-            val shown = o.optBoolean(NOTE, false)
-            editor.putBoolean(NOTE, shown)
-            _noteShown.value = shown
-        }
-        editor.apply()
-        _registered.value = prefs.getString(CLIENT, null) != null
-        _limited.value = false
-        _notShared.value = false
-        val email = o.optString(EMAIL)
-        if (o.optString(ACCESS).isNotEmpty() && email.isNotEmpty()) {
-            store.update { it.copy(chatGpt = email) }
+    private fun revoke(client: String, renewable: String) {
+        _revocationPending.value = true
+        scope.launch {
+            val body = "token=" + urlEncode(renewable) + "&token_type_hint=refresh_token&client_id=" + urlEncode(client)
+            for (attempt in 0..2) {
+                if (attempt != 0) delay(500L shl attempt)
+                val code = runCatching {
+                    http(REVOKE, mapOf("content-type" to "application/x-www-form-urlencoded"),
+                        body.encodeToByteArray(), 5000, 8000, followRedirects = false).code
+                }.getOrNull()
+                if (code == 200) {
+                    _revocationPending.value = false
+                    return@launch
+                }
+                if (code != null && code in 400..499 && code != 429) break
+            }
+            note("remote revocation was not confirmed")
         }
     }
 
@@ -288,10 +296,15 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
             throw ModelsError(refused = code == 401 || code == 403, message = problem(code, text))
         }
         // {"models": [{slug, display_name, visibility}]}: the ones to show are "list", in the server's order.
-        val models = JSONObject(text).optJSONArray("models")?.objects().orEmpty()
+        val catalog = JSONObject(text)
+        val models = catalog.optJSONArray("models")?.objects().orEmpty()
             .filter { it.optString("visibility") == "list" && it.optString("slug").isNotBlank() }
             .map { ModelInfo(it.getString("slug"), it.optString("display_name").ifBlank { it.getString("slug") }, 0) }
-        if (models.isEmpty()) note("the model list named no models: ${text.take(300)}")
+            .ifEmpty {
+                catalog.optJSONArray("data")?.objects().orEmpty()
+                    .mapNotNull { obj -> obj.optString("id").takeIf { it.isNotBlank() }?.let { ModelInfo(it, it, 0) } }
+            }
+        if (models.isEmpty()) note("the model list named no available models")
         models
     }
 
@@ -299,14 +312,18 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
      * One Responses API call paid by the plan: streamed, as the plan requires, and read to its last event. The final
      * response object, or an error worded as the other providers' are.
      */
-    override suspend fun respond(body: JSONObject): JSONObject {
+    override suspend fun respond(body: JSONObject): JSONObject = spoken(body) { }
+
+    internal suspend fun spoken(body: JSONObject, delta: (String) -> Unit): JSONObject {
         val request = JSONObject(body.toString()).put("stream", true).put("store", false)
         var refreshed = false
         while (true) {
-            val (code, answer) = stream(request, token())
-            if (code == 401 && !refreshed) {
+            val access = token()
+            val (code, answer) = stream(request, access, delta)
+            if (code == 401) {
+                if (refreshed) error("ChatGPT did not accept the renewed session")
                 refreshed = true
-                tokens.withLock { refresh() }
+                tokens.withLock { if (prefs.getString(ACCESS, null) == access) refresh() }
                 continue
             }
             return answer
@@ -317,11 +334,13 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
     private suspend fun token(): String = tokens.withLock {
         val access = prefs.getString(ACCESS, null)
         if (store.config.value.chatGpt.isEmpty() || access == null) error("not signed in to ChatGPT")
+        check(USE_SCOPE in prefs.getString(GRANTED, "").orEmpty().split(' ')) { "ChatGPT plan access not granted" }
         if (currentTimeMillis() < prefs.getLong(EXPIRES, 0) - RENEW_EARLY_MS) access else refresh()
     }
 
     /** A new access token and its replacement refresh token; a refused refresh means signing in again. */
     private suspend fun refresh(): String {
+        val expected = revision
         val client = prefs.getString(CLIENT, null)
         val refresh = prefs.getString(REFRESH, null)
         if (client == null || refresh == null) expired()
@@ -330,10 +349,21 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
         val t = withContext(NonCancellable) {
             try {
                 form("grant_type" to "refresh_token", "client_id" to client, "refresh_token" to refresh, "resource" to OPENAI_API)
-            } catch (e: TokenRefused) {
-                note("the session could not be renewed (${e.message}); signed out")
-                expired()
-            }.also(::keep)
+            } catch (_: TokenRefused) {
+                synchronized(accountLock) {
+                    check(revision == expected)
+                    expired()
+                }
+            }.also { rotated ->
+                synchronized(accountLock) {
+                    if (revision != expected) {
+                        rotated.optString("refresh_token").takeIf { it.isNotEmpty() }?.let { revoke(client, it) }
+                        error("ChatGPT session changed")
+                    }
+                    if (rotated.has("scope") && USE_SCOPE !in rotated.optString("scope").split(' ')) expired()
+                    keep(rotated)
+                }
+            }
         }
         return t.getString("access_token")
     }
@@ -345,12 +375,17 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
         error("the ChatGPT sign-in expired; sign in again in Meta AI settings")
     }
 
-    private fun keep(t: JSONObject) {
-        prefs.edit()
-            .putString(ACCESS, t.getString("access_token"))
-            .apply { t.optString("refresh_token").takeIf { it.isNotEmpty() }?.let { putString(REFRESH, it) } }
-            .putLong(EXPIRES, currentTimeMillis() + t.optLong("expires_in", 3600) * 1000)
-            .commit()
+    private fun keep(t: JSONObject, email: String? = null, subject: String? = null) {
+        val access = t.getString("access_token")
+        require(access.isNotBlank())
+        val edit = prefs.edit().putString(ACCESS, access)
+            .putLong(EXPIRES, currentTimeMillis() + t.optLong("expires_in", 3600).coerceIn(1, 864000) * 1000)
+        t.optString("refresh_token").takeIf { it.isNotEmpty() }?.let { edit.putString(REFRESH, it) }
+        t.optString("scope").takeIf { it.isNotEmpty() }?.let { edit.putString(GRANTED, it) }
+        if (email != null && subject != null) {
+            edit.putString(EMAIL, email).putString(SUBJECT, subject).putString(ID_TOKEN, t.getString("id_token"))
+        }
+        check(edit.commit()) { "could not save the session" }
     }
 
     private fun hostId(): String = prefs.getString(HOST, null) ?: ("urn:uuid:" + Uuid.random()).also { prefs.edit().putString(HOST, it).commit() }
@@ -358,7 +393,7 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
     /** A form post to the token endpoint. */
     private suspend fun form(vararg fields: Pair<String, String>): JSONObject = withContext(Dispatchers.IO) {
         val body = fields.joinToString("&") { (k, v) -> k + "=" + urlEncode(v) }.encodeToByteArray()
-        val answer = http(TOKEN, mapOf("content-type" to "application/x-www-form-urlencoded", "accept" to "application/json"), body, 10_000, 20_000)
+        val answer = http(TOKEN, mapOf("content-type" to "application/x-www-form-urlencoded", "accept" to "application/json"), body, 10_000, 20_000, followRedirects = false)
         val code = answer.code
         val text = answer.text
         val json = runCatching { JSONObject(text) }.getOrDefault(JSONObject())
@@ -372,7 +407,7 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
     }
 
     /** The streamed call: the HTTP status and the final response; a stream that fails throws its error. */
-    private suspend fun stream(body: JSONObject, token: String): Pair<Int, JSONObject> = httpLines(
+    private suspend fun stream(body: JSONObject, token: String, delta: (String) -> Unit): Pair<Int, JSONObject> = httpLines(
         "$OPENAI_API/responses",
         mapOf("content-type" to "application/json", "accept" to "text/event-stream", "Authorization" to "Bearer $token"),
         body.toString().encodeToByteArray(), 5_000, 45_000,
@@ -395,7 +430,11 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
                 seen[type] = (seen[type] ?: 0) + 1
                 when (type) {
                     "response.output_item.done" -> event.optJSONObject("item")?.let(items::put)
-                    "response.output_text.delta" -> deltas.append(event.optString("delta"))
+                    "response.output_text.delta" -> {
+                        val part = event.optString("delta")
+                        deltas.append(part)
+                        delta(part)
+                    }
                     "response.completed", "response.incomplete" -> {
                         done = event.getJSONObject("response")
                         return@lines
@@ -437,9 +476,9 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
             throw ModelRefused(429, "ChatGPT usage limit reached", Refusal.LIMIT)
         }
         if (code == NOT_ELIGIBLE) {
-            if (!_notShared.value) note("ChatGPT does not share the plan with Visor; its usage setting for Visor decides")
+            if (!_notShared.value) note("ChatGPT does not share the plan with Prism; its usage setting for Prism decides")
             _notShared.value = true
-            throw ModelRefused(403, "ChatGPT does not share this account's plan with Visor", Refusal.PLAN)
+            throw ModelRefused(403, "ChatGPT does not share this account's plan with Prism", Refusal.PLAN)
         }
         val words = err?.optString("message").orEmpty().ifEmpty { json?.optString("detail").orEmpty() }.ifEmpty { code }
         // A capability the plan does not offer, such as a tool, is refused as a server refuses a field.
@@ -457,6 +496,7 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
 
     private companion object {
         const val AUTHORIZE = "https://auth.openai.com/api/accounts/authorize"
+        const val REVOKE = "https://auth.openai.com/api/accounts/oauth/revoke"
         const val TOKEN = "https://auth.openai.com/api/accounts/oauth/token"
         const val ISSUER = "https://auth.openai.com"
         const val DYNAMIC_CLIENT = "dynamic_agent_client"
@@ -478,6 +518,8 @@ class ChatGptPlan(private val prefs: Prefs, private val store: AssistantConfigSt
         const val EXPIRES = "expires_at"
         const val ID_TOKEN = "id_token"
         const val EMAIL = "email"
+        const val SUBJECT = "subject"
+        const val GRANTED = "granted_scopes"
         const val NOTE = "plan_note_shown"
 
         /** A callback parameter as it came: only %-escapes decoded, so nothing in a code can turn into a space. */

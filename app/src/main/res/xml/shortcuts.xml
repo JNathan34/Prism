@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="talk" android:enabled="true"
+        android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/prism_talk">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetClass="com.macedonga.visor.MainActivity" android:targetPackage="uk.plexpoint.prism">
+            <extra android:name="open" android:value="prism_talk" />
+        </intent>
+    </shortcut>
     <shortcut
         android:shortcutId="live"
         android:enabled="true"
@@ -8,7 +15,7 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:targetClass="com.macedonga.visor.MainActivity"
-            android:targetPackage="com.macedonga.visor">
+            android:targetPackage="uk.plexpoint.prism">
             <extra
                 android:name="open"
                 android:value="live" />
@@ -22,7 +29,7 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:targetClass="com.macedonga.visor.MainActivity"
-            android:targetPackage="com.macedonga.visor">
+            android:targetPackage="uk.plexpoint.prism">
             <extra
                 android:name="open"
                 android:value="gallery" />
@@ -36,7 +43,7 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:targetClass="com.macedonga.visor.MainActivity"
-            android:targetPackage="com.macedonga.visor">
+            android:targetPackage="uk.plexpoint.prism">
             <extra
                 android:name="open"
                 android:value="metaai" />

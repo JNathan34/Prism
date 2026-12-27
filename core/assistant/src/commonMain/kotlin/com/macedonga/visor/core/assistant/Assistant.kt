@@ -552,6 +552,9 @@ class Assistant(
 
     /** The phone's messaging, for replies by voice and the model's message tools; set by the notification listener. */
     @Volatile
+    var spokenCommands: SpokenCommands? = null
+
+    @Volatile
     var messaging: Messaging? = null
         set(value) {
             field = value
@@ -703,6 +706,7 @@ class Assistant(
 
     /** The link went or is replaced: its partner sessions end and the ears for its microphone stop. */
     private fun dropLink() {
+        spokenCommands?.reset()
         link?.let { k -> k.partnerSessions.values.forEach(k::end) }
         if (link != null) start?.stopped()
         ears?.stop()
@@ -1216,7 +1220,7 @@ class Assistant(
         m[8].asText().takeIf { it.isNotBlank() && !l.streamIds.containsKey(interaction) }?.let { l.streamIds[interaction] = it }
         l.simplified = m[30] != false
         val visual = Visual.from(m)
-        say("Heard \"$transcript\" (request ${describe(body)}, understanding ${describeRead(m[2])})")
+        say("Received a spoken request")
         // The question typed in the app: no audio, and the model answers it whatever the glasses made of it.
         claimTyped(l, interaction, transcript)?.let { turn ->
             say("The Display asked the question typed in the app")
@@ -1229,7 +1233,10 @@ class Assistant(
         val nlu = m[55].asStruct().ifEmpty { m[2].asStruct()[2].asStruct()[2].asStruct() }
         val intent = m[23].asText().ifEmpty { nlu[1].asText() }
         val slots = m[26] as? Map<*, *> ?: nlu[4]
-        say("Understood $intent, slots ${deep(slots)}")
+        say("Understood $intent")
+        // Resolve WhatsApp before forwarding audio or a request to a third-party tool.
+        if (!l.foreign && interaction !in l.written && store.config.value.speechLanguage.isEmpty() &&
+            dispatchLocal(l, interaction, transcript, intent, slots)) return
         if (wantAudio() && awaitingReply?.takeIf { currentTimeMillis() < it.until } == null) {
             if (intent == "IN:START_LIVE_AI" || (intent == "IN:WAKE_WORD" && interaction in l.closed)) {
                 doneWithoutModel(intent)
@@ -1269,7 +1276,8 @@ class Assistant(
                 l.heard.remove(mic)
                 l.words.remove(mic)
                 if (own.isNullOrEmpty()) say("The phone heard nothing; answering the glasses' words") else say("Heard \"$own\" myself")
-                answer(l, interaction, own?.takeIf { it.isNotEmpty() } ?: transcript, visual)
+                val heard = own?.takeIf { it.isNotEmpty() } ?: transcript
+                if (!dispatchLocal(l, interaction, heard, "", null)) answer(l, interaction, heard, visual)
             }
             return
         }
@@ -1329,6 +1337,7 @@ class Assistant(
     private fun dispatch(
         l: Link, interaction: String, transcript: String, intent: String, slots: Any?, visual: Visual, body: ByteArray, glasses: GlassesToolbox?,
     ) {
+        if (dispatchLocal(l, interaction, transcript, intent, slots)) return
         val waiting = awaitingReply?.takeIf { currentTimeMillis() < it.until }
         when {
             // The glasses' own words for giving up.
@@ -1354,6 +1363,28 @@ class Assistant(
                 else scope.launch { answer(l, interaction, transcript, visual, glasses) }
             }
         }
+    }
+
+    private fun dispatchLocal(l: Link, interaction: String, transcript: String, intent: String, slots: Any?): Boolean {
+        val local = spokenCommands ?: return false
+        val words = withoutCustomWake(transcript)
+        val reply = intent == "IN:REPLY_MESSAGE"
+        if (link !== l || interaction in l.closed || interaction in l.written || !local.handles(words, reply)) return false
+        awaitingReply = null
+        scope.launch {
+            if (!awaitPartnerWake(l, interaction) || link !== l || interaction in l.closed) return@launch
+            setPhase(l, AssistantPhase.THINKING)
+            try {
+                val text = local.hear(words, reply, slot(slots, "SL:CONTENT_EXACT")) ?: "Try saying WhatsApp, then a name and a message."
+                if (link === l && interaction !in l.closed) {
+                    if (interaction in l.partnerTurns) preamble(l, interaction, transcript, transcript)
+                    deliver(l, interaction, transcript, text)
+                }
+            } finally {
+                setPhase(l, AssistantPhase.LISTENING)
+            }
+        }
+        return true
     }
 
     /** [claim]'s app answers the question, in the glasses' voice; when it does not in time, the wearer hears so. */
@@ -2296,7 +2327,10 @@ class Assistant(
     }
 
     /** The conversation a question asked now from the app would continue, or null when it would start a new one. */
-    fun openConversation(): String? = diary.openConversation(currentTimeMillis(), windowMs())
+    fun openConversation(): String? {
+        val at = currentTimeMillis()
+        return diary.openConversation(at, contextWindow(at))
+    }
 
     private suspend fun answerHere(id: String) {
         val turn = diary.turn(id) ?: return
@@ -2322,7 +2356,7 @@ class Assistant(
 
     /** [date]'s lines, written again if the day has exchanges they do not cover yet and its last conversation has closed. */
     fun writeLines(date: LocalDate) {
-        val turns = diary.turns.value.filter { it.date == date && it.answer.isNotBlank() && (it.problem.isEmpty() || it.problem == ANSWER_TOO_LATE) }
+        val turns = diary.turns.value.filter { it.at >= store.providerSince && it.date == date && it.answer.isNotBlank() && (it.problem.isEmpty() || it.problem == ANSWER_TOO_LATE) }
         if (turns.isEmpty()) return
         val lastAt = turns.maxOf { it.at }
         val written = diary.lines.value[date]
@@ -2354,13 +2388,15 @@ class Assistant(
 
     private fun windowMs(): Long = store.config.value.memoryMinutes * 60_000L
 
+    private fun contextWindow(at: Long): Long = minOf(windowMs(), (at - store.providerSince).coerceAtLeast(0L))
+
     /** The app's language: what the phone's own words are in. */
     private fun phoneLocale(): Locale = appLocale()
 
     /** What the model has heard of [id]'s conversation before it. */
     private fun pastOf(id: String): List<Exchange> {
         val conversation = diary.turn(id)?.conversation ?: return emptyList()
-        return diary.past(conversation, before = id).map {
+        return diary.past(conversation, before = id).filter { it.at >= store.providerSince }.map {
             // A silent camera turn keeps the actions' names as its diary answer; the model gets only Visor's note of them.
             Exchange(it.question, if (it.onlyActed) "" else it.answer, it.actions)
         }
@@ -2370,7 +2406,8 @@ class Assistant(
     private fun record(turn: TurnRecord) {
         if (turn.conversation.isNotEmpty()) return diary.record(turn)
         // A follow-up continues the open conversation; a new "Hey Meta" only if it comes right after the last turn.
-        val window = if (link?.fresh?.contains(turn.interactionId) == true) minOf(windowMs(), FRESH_WINDOW_MS) else windowMs()
+        val duration = contextWindow(turn.at)
+        val window = if (link?.fresh?.contains(turn.interactionId) == true) minOf(duration, FRESH_WINDOW_MS) else duration
         diary.record(turn.copy(conversation = diary.conversationAt(turn.at, window)))
     }
 

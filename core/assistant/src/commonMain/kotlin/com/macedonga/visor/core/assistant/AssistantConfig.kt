@@ -1,5 +1,7 @@
 package com.macedonga.visor.core.assistant
 
+import com.macedonga.visor.core.protocol.currentTimeMillis
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -8,12 +10,12 @@ import kotlinx.coroutines.flow.update
 /** How the assistant answers. The key stays in this app's private storage. */
 data class AssistantConfig(
     val enabled: Boolean = true,
-    val provider: Provider = Provider.CLAUDE,
+    val provider: Provider = Provider.CHATGPT,
     val apiKey: String = "",
     val model: String = "",
     // The model that writes each day's lines in the diary; empty, the answers' model.
     val linesModel: String = "",
-    val baseUrl: String = "https://api.openai.com/v1",
+    val baseUrl: String = "",
     val webSearch: Boolean = false,
     // Send the glasses' microphone audio straight to the model instead of a transcript.
     val audioInput: Boolean = false,
@@ -59,7 +61,7 @@ data class AssistantConfig(
 
     /** A model can answer: a service needs its key or sign-in, an OpenAI-compatible server may need neither. */
     val hasModel: Boolean get() = when (provider) {
-        Provider.OPENAI_COMPATIBLE -> true
+        Provider.OPENAI_COMPATIBLE -> baseUrl.isNotBlank()
         Provider.CHATGPT -> chatGpt.isNotEmpty()
         else -> apiKey.isNotBlank()
     }
@@ -129,6 +131,20 @@ val SPEECH_LANGUAGES = listOf(
 val ANSWER_WAITS = listOf(20, 30, 45, 55)
 
 class AssistantConfigStore(private val prefs: Prefs) {
+    /** Implicit follow-ups can only see turns made since the last provider/account change. */
+    @Volatile var providerSince = prefs.getString("provider_since", null)?.toLongOrNull() ?: 0L
+        private set
+
+    /** Inspect an existing connection before committing a spoken switch. Never write or select here. */
+    fun previewProvider(to: Provider): AssistantConfig {
+        val c = _config.value
+        if (c.provider == to) return c
+        val slots = runCatching { JSONObject(prefs.getString(SLOTS, null) ?: "{}") }.getOrDefault(JSONObject())
+        val slot = slots.optJSONObject(to.name)
+        return c.copy(provider = to, apiKey = slot?.optString("key").orEmpty(),
+            model = slot?.optString("model").orEmpty(), linesModel = slot?.optString("lines").orEmpty())
+    }
+
 
     private val _config = MutableStateFlow(load())
     val config: StateFlow<AssistantConfig> = _config.asStateFlow()
@@ -323,8 +339,12 @@ class AssistantConfigStore(private val prefs: Prefs) {
         // What a server took holds for the address and models it was found with.
         val moved = next.provider != before.provider || next.baseUrl != before.baseUrl || next.model != before.model ||
             next.linesModel != before.linesModel
+        val accountChanged = next.provider != before.provider || next.api != before.api ||
+            next.apiKey != before.apiKey || (next.provider == Provider.CHATGPT && next.chatGpt != before.chatGpt)
+        if (accountChanged) providerSince = currentTimeMillis()
         prefs.edit()
             .apply { if (moved) remove(FIELDS) }
+            .apply { if (accountChanged) putString("provider_since", providerSince.toString()) }
             .putBoolean("enabled", next.enabled)
             .putString("provider", next.provider.name)
             .putString("api_key", next.apiKey)

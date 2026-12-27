@@ -59,6 +59,8 @@ class MirrorListener : NotificationListenerService(), Messaging {
     @Inject
     lateinit var assistant: Assistant
 
+    @Inject lateinit var outbox: com.macedonga.visor.prism.WhatsAppOutbox
+
     @Inject
     lateinit var choice: NotifyChoice
 
@@ -93,6 +95,7 @@ class MirrorListener : NotificationListenerService(), Messaging {
 
     override fun onListenerConnected() {
         assistant.messaging = this
+        outbox.messaging = this
         val manager = getSystemService(MediaSessionManager::class.java)
         val me = ComponentName(this, MirrorListener::class.java)
         runCatching {
@@ -112,6 +115,7 @@ class MirrorListener : NotificationListenerService(), Messaging {
 
     override fun onListenerDisconnected() {
         if (assistant.messaging === this) assistant.messaging = null
+        if (outbox.messaging === this) outbox.messaging = null
         watcher?.cancel()
         watcher = null
         sessions?.removeOnActiveSessionsChangedListener(onSessions)
@@ -120,6 +124,8 @@ class MirrorListener : NotificationListenerService(), Messaging {
     }
 
     override fun onDestroy() {
+        if (assistant.messaging === this) assistant.messaging = null
+        if (outbox.messaging === this) outbox.messaging = null
         scope.cancel()
         super.onDestroy()
     }
@@ -161,7 +167,10 @@ class MirrorListener : NotificationListenerService(), Messaging {
         (if (sms) GlassesNotification.PROVIDER_NATIVE else chatProvider)?.let { provider ->
             message(sbn, provider, appName)?.let { m ->
                 deliver(m)
-                if (replyAction(n) != null) announced = Conversation(sbn.key, m.sender, appName)
+                if (replyAction(n) != null) announced =
+                    if (sbn.packageName == "com.whatsapp" || sbn.packageName == "com.whatsapp.w4b")
+                        chatOf(sbn)?.conversation
+                    else Conversation(sbn.key, m.sender, appName)
             }
             return
         }

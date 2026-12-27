@@ -57,6 +57,10 @@
 
     <!-- Speech recognisers and voices, and the SMS, media, map and music apps the glasses use. -->
     <queries>
+        <package android:name="com.facebook.stella" />
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="com.google.android.apps.bard" />
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
@@ -117,7 +121,7 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
             <!-- The code Visor shows on a computer: any camera app that reads it opens the link here. -->
-            <intent-filter android:autoVerify="true">
+            <intent-filter android:autoVerify="false">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
@@ -139,7 +143,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="com.macedonga.visor" />
+                <data android:scheme="uk.plexpoint.prism" />
             </intent-filter>
         </activity>
 
@@ -222,6 +226,27 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/shared_files" />
         </provider>
+
+        <activity
+            android:name=".prism.TileTalkActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@style/Theme.Visor" />
+        <service
+            android:name=".prism.TalkTile"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_visor"
+            android:label="@string/prism_talk"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".prism.TalkService"
+            android:exported="false"
+            android:stopWithTask="true"
+            android:foregroundServiceType="microphone" />
 
         <service
             android:name=".connection.GlassesService"

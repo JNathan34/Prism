@@ -120,7 +120,7 @@ internal actual suspend fun http(
             http.connectTimeout = connectMs
             http.readTimeout = readMs
             if (body != null) http.doOutput = true
-            if (!followRedirects) http.instanceFollowRedirects = false
+            if (!followRedirects || headers.keys.any { it.equals("Authorization", true) || it.equals("x-api-key", true) }) http.instanceFollowRedirects = false
             headers.forEach(http::setRequestProperty)
             if (body != null) http.outputStream.use { it.write(body) }
             val code = http.responseCode
@@ -147,6 +147,7 @@ internal actual suspend fun <T> httpLines(
             http.connectTimeout = connectMs
             http.readTimeout = readMs
             http.doOutput = true
+            http.instanceFollowRedirects = false
             headers.forEach(http::setRequestProperty)
             http.outputStream.use { it.write(body) }
             val code = http.responseCode

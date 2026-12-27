@@ -558,7 +558,7 @@ class Brain(
             if (search) put(JSONObject().put("type", "web_search"))
             if (functions.isEmpty()) return@apply
             if (plan && PLAN_FLAT !in refused) {
-                put(JSONObject().put("type", "namespace").put("name", NAMESPACE).put("description", "Visor's tools on the glasses and the phone.")
+                put(JSONObject().put("type", "namespace").put("name", NAMESPACE).put("description", "Prism's tools on the glasses and the phone.")
                     .put("tools", JSONArray(functions)))
             } else functions.forEach(::put)
         }
@@ -632,7 +632,7 @@ class Brain(
         }
 
     /**
-     * Gemini's own API, the one with Google Search and native audio. Search and Visor's tools go together from Gemini 3,
+     * Gemini's own API, the one with Google Search and native audio. Search and Prism's tools go together from Gemini 3,
      * the model's turns going back exactly as they came, with their thought signatures; an older model refuses the pair,
      * and answer() then asks without search.
      */

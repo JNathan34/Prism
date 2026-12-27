@@ -282,6 +282,7 @@ object ConnectionModule {
         kitTools: KitTools,
         chatGpt: ChatGptPlan,
         line: PhoneLine,
+        commands: com.macedonga.visor.prism.GlassesCommands,
         computers: dagger.Lazy<DesktopDoor>,
     ): Assistant = Assistant(
         context, connection, Voice(context),
@@ -298,7 +299,7 @@ object ConnectionModule {
         display = { isDisplayBuild(connection.state.value.info?.build) },
         cameraAction = camera::act,
         apps = kitVoices,
-    )
+    ).also { it.spokenCommands = commands }
 
     @Provides
     @Singleton

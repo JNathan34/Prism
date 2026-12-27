@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.multiplatform")
 }
 
-// Code both apps share: the JVM target for the Android app, the iOS targets for the iPhone app and its simulator.
+// Prism targets Android. Compile the portable core for the JVM only.
 kotlin {
     // Ecdh's key type differs per platform.
     compilerOptions.freeCompilerArgs.add("-Xexpect-actual-classes")
@@ -16,6 +16,4 @@ kotlin {
             freeCompilerArgs.add("-Xjdk-release=17")
         }
     }
-    iosArm64()
-    iosSimulatorArm64()
 }

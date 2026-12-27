@@ -63,7 +63,7 @@ internal class HandsetTools(private val handset: Handset, private val messaging:
         ),
         Triple(
             "send_text",
-            "Send a text message (SMS) from the wearer's phone to a contact or a number. Send the wearer's own words. When " +
+            "Only for explicit SMS. Never substitute SMS for WhatsApp or any other messaging app. Send a text message (SMS) from the wearer's phone to a contact or a number. Send the wearer's own words. When " +
                 "the recipient or the words are unclear, ask first. Never say it was sent unless this tool says so.",
             schema(
                 "to" to text("The contact's name as the wearer said it, or the number."),
@@ -204,11 +204,14 @@ internal class HandsetTools(private val handset: Handset, private val messaging:
         val found = phone.chats().filter { matches(it, to) && (app.isEmpty() || plain(it.conversation.app).contains(plain(app))) }
         val chat = found.singleOrNull() ?: found.singleOrNull { plain(it.conversation.sender) == plain(to) }
             ?: return if (found.isEmpty()) {
-                ToolResult("No conversation with $to in the phone's notifications. For a text message, use send_text.", false) to null
+                ToolResult("No conversation with $to in the phone's notifications. Use send_text only for explicitly requested SMS.", false) to null
             } else {
                 ToolResult("Several conversations match: ${found.joinToString("; ") { "${it.conversation.sender} on ${it.conversation.app}" }}. Ask the wearer which one.", false) to null
             }
         val c = chat.conversation
+        if (c.key.split('|').getOrNull(1) in setOf("com.whatsapp", "com.whatsapp.w4b")) {
+            return ToolResult("Ask the wearer to say Reply on WhatsApp followed by their words, then confirm locally. Nothing was sent.", true) to null
+        }
         if (!chat.canReply) return ToolResult("${c.app} takes no reply from its notification.", true) to null
         val why = phone.reply(c, message)
         val ok = why == null

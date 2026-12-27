@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ai_consent_title">Send questions to %1$s?</string>
-    <string name="ai_consent_text">To answer, Visor sends %1$s what each question needs:</string>
+    <string name="ai_consent_text">To answer, Prism sends %1$s what each question needs:</string>
     <string name="ai_consent_words">What you ask, as words or as its sound</string>
     <string name="ai_consent_photo">A photo from the glasses, when the question needs one</string>
     <string name="ai_consent_memory">The facts the assistant remembers for you</string>

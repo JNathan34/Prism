@@ -9,7 +9,7 @@ import kotlin.uuid.Uuid
 
 // The assistant's part of Visor's backup file, written and read the same way on both phones.
 
-/** The backup's "assistant" section. The keys, the slots and the ChatGPT sign-in go in only with [includeKeys]. */
+/** The backup's "assistant" section. Provider keys require [includeKeys]. Sign in to ChatGPT separately on each device. */
 fun AssistantConfigStore.toBackup(includeKeys: Boolean): JSONObject {
     val a = config.value
     val assistantJson = JSONObject()
@@ -29,7 +29,6 @@ fun AssistantConfigStore.toBackup(includeKeys: Boolean): JSONObject {
             .put("apiKey", a.apiKey)
             .put("ttsApiKey", a.ttsApiKey)
             .put("phraseApiKey", a.phraseApiKey)
-            .put("chatGpt", a.chatGpt)
             .put("slots", exportSlots())
             .put("liveApiKey", a.liveApiKey)
             .put("liveSlots", exportLiveSlots())
@@ -67,7 +66,6 @@ fun AssistantConfigStore.restoreBackup(o: JSONObject, encrypted: Boolean) {
             instructions = o.optString("instructions", it.instructions),
             memoryMinutes = o.optInt("memoryMinutes", it.memoryMinutes),
             answerWaitSeconds = o.optInt("answerWaitSeconds", it.answerWaitSeconds),
-            chatGpt = if (encrypted && o.has("chatGpt")) o.optString("chatGpt", it.chatGpt) else it.chatGpt,
             liveProvider = if (o.has("liveProvider")) {
                 o.optString("liveProvider").takeIf { s -> s.isNotEmpty() }
                     ?.let { s -> runCatching { Provider.valueOf(s) }.getOrNull() }

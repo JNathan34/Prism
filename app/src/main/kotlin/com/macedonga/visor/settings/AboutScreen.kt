@@ -30,6 +30,9 @@ fun AboutScreen(model: SettingsViewModel = hiltViewModel()) {
 }
 
 internal val CREDITS = listOf(
+    "Prism, based on Visor by macedonga" to "AGPL-3.0",
+    "whatsmeow by Tulir Asokan" to "MPL-2.0",
+    "go-sqlite3" to "MIT",
     "Inter" to "SIL OFL 1.1",
     "Jetpack Compose, AndroidX" to "Apache 2.0",
     "Filament" to "Apache 2.0",

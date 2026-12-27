@@ -41,6 +41,7 @@ class GlassesEars(
     private val onConfidence: (Float) -> Unit = {},
     /** Keep the decoded 16 kHz audio for [wav], even if the phone cannot run speech recognition. */
     private val keepAudio: Boolean = false,
+    private val pcmOnly: Boolean = false,
 ) : Ears {
     private val main = Handler(Looper.getMainLooper())
 
@@ -94,7 +95,7 @@ class GlassesEars(
             }
             return
         }
-        decoder = runCatching { MicOpusDecoder(MediaOpusDecoder(), onProblem) }.getOrElse {
+        if (!pcmOnly) decoder = runCatching { MicOpusDecoder(MediaOpusDecoder(), onProblem) }.getOrElse {
             onProblem("no Opus decoder: ${it.message}")
             return
         }

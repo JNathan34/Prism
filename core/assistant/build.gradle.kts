@@ -16,18 +16,10 @@ kotlin {
         minSdk = libs.versions.minSdk.get().toInt()
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }
-    iosArm64()
-    iosSimulatorArm64()
 
     sourceSets.commonMain.dependencies {
         api(project(":core:connection"))
         implementation(libs.kotlinx.coroutines.core)
-    }
-    sourceSets.iosMain.dependencies {
-        // Reads the JSON that org.json reads on Android.
-        implementation(libs.kotlinx.serialization.json)
-        // The photo for a visual question comes over airship.
-        implementation(project(":core:media"))
     }
     sourceSets.androidMain.dependencies {
         // The photo for a visual question comes over airship.

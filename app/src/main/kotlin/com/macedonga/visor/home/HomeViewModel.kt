@@ -48,10 +48,6 @@ import com.macedonga.visor.pairs.Pairs
 import com.macedonga.visor.settings.Need
 import com.macedonga.visor.settings.openAppPage
 import com.macedonga.visor.ui.allows
-import com.macedonga.visor.update.REPO_URL
-import com.macedonga.visor.update.StarAsk
-import com.macedonga.visor.update.StarSheet
-import com.macedonga.visor.update.openLink
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -85,7 +81,6 @@ class HomeViewModel @Inject constructor(
     private val pairBook: Pairs,
     bandLink: BandLink,
     bands: Bands,
-    val star: StarAsk,
 ) : ViewModel(), HomeModel {
     override val state get() = connection.state
     override val running get() = connection.running
@@ -239,27 +234,6 @@ fun HomeRoute(
         onSetUp, onChangeOwner, onMedia, onLive, onMetaAi, onSettings,
     )
 
-    // Once in a while, a few seconds into Home, the ask for a star.
-    val paired by model.paired.collectAsStateWithLifecycle()
-    val starDue by model.star.due.collectAsStateWithLifecycle()
-    var starShown by remember { mutableStateOf(false) }
-    LaunchedEffect(paired) { if (paired == true) model.star.opened() }
-    LaunchedEffect(starDue) {
-        if (starDue) {
-            delay(STAR_DELAY_MS)
-            starShown = true
-        }
-    }
-    if (starShown && starDue) {
-        StarSheet(
-            onOk = {
-                openLink(context, REPO_URL)
-                model.star.never()
-            },
-            onLater = model.star::later,
-            onNever = model.star::never,
-        )
-    }
 }
 
 /** The Meta AI app, the other app the glasses take as their owner. */
@@ -291,5 +265,3 @@ private fun HideGestureHandle() {
         onPauseOrDispose { bars?.show(WindowInsetsCompat.Type.navigationBars()) }
     }
 }
-
-private const val STAR_DELAY_MS = 4_000L

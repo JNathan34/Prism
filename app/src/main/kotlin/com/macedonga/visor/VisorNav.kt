@@ -1,6 +1,8 @@
 package com.macedonga.visor
 
 import android.content.Context
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.macedonga.visor.prism.*
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -25,7 +27,6 @@ import androidx.navigation3.ui.NavDisplay
 import com.macedonga.visor.connection.GlassesService
 import com.macedonga.visor.core.connection.GlassesTarget
 import com.macedonga.visor.core.design.Visor
-import com.macedonga.visor.core.identity.IdentityStore
 import com.macedonga.visor.device.DiagnosticsPage
 import com.macedonga.visor.display.CaptionsRoute
 import com.macedonga.visor.display.DisplayTool
@@ -68,31 +69,38 @@ import com.macedonga.visor.settings.WakeWordScreen
 import com.macedonga.visor.settings.WifiNetworksScreen
 import com.macedonga.visor.setup.OnboardingRoute
 import com.macedonga.visor.stage.LocalStage
-import com.macedonga.visor.stage.MarkOverlay
 import com.macedonga.visor.stage.SETTLE_EASE
 import com.macedonga.visor.stage.SharedStage
 import com.macedonga.visor.stage.rememberStageHolder
 import com.macedonga.visor.settings.LocalSettingsDeck
 import com.macedonga.visor.settings.rememberSettingsDeck
 import com.macedonga.visor.ui.LocalBackTaker
-import com.macedonga.visor.ui.rememberHaptics
-import java.io.File
 import kotlinx.coroutines.flow.Flow
 
-/** The app's graph: the home, and every screen it opens. The first welcome offers [onDemo]. */
+/** Keep Meta in charge until the wearer deliberately enters direct setup. */
 @Composable
-fun VisorNav(opens: Flow<String>, markAtLaunch: Boolean, onDemo: () -> Unit) {
+fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hiltViewModel()) {
     val context = LocalContext.current
-    val backStack = rememberNavBackStack(*remember { if (firstRun(context)) arrayOf(HomeKey, OnboardingKey(welcome = true)) else arrayOf(HomeKey) })
-    val stage = rememberStageHolder(markAtLaunch)
+    val backStack = rememberNavBackStack(PrismKey)
+    val stage = rememberStageHolder(false)
     val homeReturn = remember { HomeReturn() }
-    val haptics = rememberHaptics()
-    LaunchedEffect(stage) { if (stage.intro.showing) stage.intro.play { haptics.tick(0.4f) } }
+    fun hasStage(key: NavKey?) = key == HomeKey || key == SettingsKey || key == LiveKey ||
+        key == HearingTestKey || key == WakeWordKey || key is OnboardingKey
+    val open: (NavKey) -> Unit = { key ->
+        val next = when {
+            key == LiveKey && !context.directGlasses() -> DevicesKey
+            key is OnboardingKey && !canEnroll -> TransferKey
+            key is OnboardingKey && !context.directGlasses() -> DevicesKey
+            else -> key
+        }
+        if (backStack.lastOrNull() != next) backStack.add(next)
+    }
     // A notification, a launcher shortcut or the tile opens its place over whatever is showing.
     LaunchedEffect(Unit) {
         opens.collect { place ->
             val key: NavKey = when (place) {
-                MainActivity.OPEN_GALLERY -> MediaKey
+                "prism_talk" -> VoiceKey
+                MainActivity.OPEN_GALLERY -> if (context.directGlasses()) MediaKey else LibraryKey
                 MainActivity.OPEN_META_AI -> MetaAiKey
                 MainActivity.OPEN_ACCOUNTS -> AccountsKey
                 MainActivity.OPEN_LIVE -> LiveKey
@@ -101,13 +109,19 @@ fun VisorNav(opens: Flow<String>, markAtLaunch: Boolean, onDemo: () -> Unit) {
             }
             if (backStack.lastOrNull() == key) return@collect
             if (key == LiveKey) homeReturn.toTop = true
-            backStack.add(key)
+            open(key)
         }
     }
 
-    val open: (NavKey) -> Unit = { backStack.add(it) }
     // Keeps the last screen: a second tap on back during the pop fade must not empty the stack.
-    val back: () -> Unit = { if (backStack.size > 1) backStack.removeLastOrNull() }
+    val back: () -> Unit = {
+        if (backStack.size > 1) {
+            val leaving = backStack.removeLastOrNull()
+            if (leaving is OnboardingKey && prism.pairs.stored.value.isNullOrEmpty()) {
+                prism.mode.switch(Route.COMPANION)
+            }
+        }
+    }
     CompositionLocalProvider(
         LocalStage provides stage, LocalBack provides back,
         LocalBackTaker provides { enabled, onBack -> androidx.activity.compose.BackHandler(enabled, onBack) },
@@ -115,7 +129,7 @@ fun VisorNav(opens: Flow<String>, markAtLaunch: Boolean, onDemo: () -> Unit) {
     ) {
         // The one stage under every screen: those that show the pair leave it a hole and say where it goes.
         Box(Modifier.fillMaxSize().background(Visor.colors.canvas)) {
-            SharedStage(stage, shown = backStack.lastOrNull().let { it == HomeKey || it == SettingsKey || it == LiveKey || it == HearingTestKey || it == WakeWordKey || it is OnboardingKey })
+            if (backStack.any(::hasStage)) SharedStage(stage, shown = hasStage(backStack.lastOrNull()))
             NavDisplay(
                 backStack = backStack,
                 onBack = back,
@@ -134,11 +148,22 @@ fun VisorNav(opens: Flow<String>, markAtLaunch: Boolean, onDemo: () -> Unit) {
                         .apply { targetContentZIndex = -1f }
                 },
                 entryProvider = entryProvider {
+                    entry<PrismKey> { PrismRoute(prism, open) }
+                    entry<DevicesKey> { DevicesPage(prism, open, back) }
+                    entry<TransferKey> { TransferPage(prism, back) }
+                    entry<ProvidersKey> { ProvidersPage(prism, open, back) }
+                    entry<AccountKey> { AccountPage(prism, open, back) }
+                    entry<VoiceKey> { VoicePage(prism, open, back) }
+                    entry<MessagesKey> { MessagesPage(prism, open, back) }
+                    entry<OptionsKey> { OptionsPage(prism, open, back) }
+                    entry<CreditsKey> { CreditsPage(open, back) }
+                    entry<NoticesKey> { NoticesPage(back) }
+                    entry<LibraryKey> { LibraryPage(open, back) }
                     entry<HomeKey> {
                         HomeRoute(
                             returning = homeReturn,
-                            onSetUp = { backStack.add(OnboardingKey()) },
-                            onChangeOwner = { backStack.add(OnboardingKey(login = true, address = it)) },
+                            onSetUp = { open(OnboardingKey()) },
+                            onChangeOwner = { open(OnboardingKey(login = true, address = it)) },
                             onMedia = { backStack.add(MediaKey) },
                             onLive = {
                                 homeReturn.toTop = true
@@ -166,13 +191,11 @@ fun VisorNav(opens: Flow<String>, markAtLaunch: Boolean, onDemo: () -> Unit) {
                             onRestore = { backStack.add(BackupKey(onboarding = true)) },
                             onEventLog = { backStack.add(EventLogKey) },
                             onDone = { target ->
-                                onboarded(context)
+                                prism.pairs.refresh()
                                 finishSetUp(context, backStack, target)
                             },
                             onLeave = {
-                                onboarded(context)
-                                backStack.removeLastOrNull()
-                                if (backStack.isEmpty()) backStack.add(HomeKey)
+                                if (backStack.lastOrNull() == key) back()
                             },
                             onDemo = onDemo.takeIf { key.welcome },
                         )
@@ -191,9 +214,9 @@ fun VisorNav(opens: Flow<String>, markAtLaunch: Boolean, onDemo: () -> Unit) {
                         BackupScreen(
                             onboarding = key.onboarding,
                             onContinue = {
-                                onboarded(context)
-                                backStack.retainAll { it == HomeKey }
-                                if (backStack.isEmpty()) backStack.add(HomeKey)
+                                prism.pairs.refresh()
+                                backStack.retainAll { it == PrismKey }
+                                if (context.directGlasses()) backStack.add(HomeKey)
                             },
                         )
                     }
@@ -240,16 +263,15 @@ fun VisorNav(opens: Flow<String>, markAtLaunch: Boolean, onDemo: () -> Unit) {
                     }
                 },
             )
-            MarkOverlay(stage)
         }
     }
 }
 
 private const val LIVE_FADE_MS = 260
 private const val SETTINGS_FADE_MS = 220
-private const val ENTER_MS = 420
-private const val LEAVE_MS = 180
-private const val OVERLAP_MS = 90
+private const val ENTER_MS = 205
+private const val LEAVE_MS = 100
+private const val OVERLAP_MS = 28
 
 /** Screens the pair travels to on the one stage only cross-fade, both ways. */
 private fun crossFade(ms: Int) =
@@ -257,21 +279,9 @@ private fun crossFade(ms: Int) =
         NavDisplay.popTransitionSpec { (EnterTransition.None togetherWith fadeOut(tween(ms))).apply { targetContentZIndex = -1f } } +
         NavDisplay.predictivePopTransitionSpec { (EnterTransition.None togetherWith fadeOut(tween(ms))).apply { targetContentZIndex = -1f } }
 
-/** The first launch, before any glasses are set up or the setup was ever closed: it opens on the welcome. */
-private fun firstRun(context: Context): Boolean =
-    !context.getSharedPreferences(ONBOARDING, Context.MODE_PRIVATE).getBoolean(DONE, false) &&
-        File(context.filesDir, IdentityStore.DIRECTORY).list().isNullOrEmpty()
-
-private fun onboarded(context: Context) {
-    context.getSharedPreferences(ONBOARDING, Context.MODE_PRIVATE).edit().putBoolean(DONE, true).apply()
-}
-
-private const val ONBOARDING = "onboarding"
-private const val DONE = "done"
-
 /** Back home with nothing above it, connecting to the glasses just set up. */
 private fun finishSetUp(context: Context, backStack: NavBackStack<NavKey>, target: GlassesTarget) {
-    backStack.retainAll { it == HomeKey }
-    if (backStack.isEmpty()) backStack.add(HomeKey)
+    backStack.retainAll { it == PrismKey }
+    backStack.add(HomeKey)
     GlassesService.start(context, target)
 }

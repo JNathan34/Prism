@@ -24,6 +24,7 @@ class AfterUpdate : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        if (com.macedonga.visor.prism.savedRoute(context) != com.macedonga.visor.prism.Route.DIRECT) return
         observeCompanions(context, log)
         val paired = runBlocking(Dispatchers.IO) { store.all().isNotEmpty() }
         if (paired) GlassesService.reconnect(context)

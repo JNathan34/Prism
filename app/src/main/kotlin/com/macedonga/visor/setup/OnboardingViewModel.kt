@@ -247,7 +247,7 @@ class OnboardingViewModel @Inject constructor(
 
     /** The pair just set up, connected at once so a Display can be told apart and its band paired. */
     override fun connect(target: GlassesTarget) {
-        GlassesService.start(context, target)
+        if (com.macedonga.visor.prism.savedRoute(context) == com.macedonga.visor.prism.Route.DIRECT) GlassesService.start(context, target)
     }
 
     /** True for a Display, false for other glasses, null until the session with [serial] is up. */

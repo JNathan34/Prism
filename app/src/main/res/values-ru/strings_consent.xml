@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ai_consent_title">Отправлять вопросы в %1$s?</string>
-    <string name="ai_consent_text">Чтобы ответить, Visor отправляет в %1$s то, что нужно для каждого вопроса:</string>
+    <string name="ai_consent_text">Чтобы ответить, Prism отправляет в %1$s то, что нужно для каждого вопроса:</string>
     <string name="ai_consent_words">Ваш вопрос, текстом или звуком</string>
     <string name="ai_consent_photo">Фото с очков, когда оно нужно для вопроса</string>
     <string name="ai_consent_memory">Сведения о вас, которые помнит ассистент</string>

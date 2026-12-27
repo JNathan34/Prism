@@ -10,37 +10,31 @@ android {
     namespace = "com.macedonga.visor"
 
     defaultConfig {
-        applicationId = "com.macedonga.visor"
-        // A release build takes both from its tag (.github/workflows/release.yml).
-        versionCode = providers.environmentVariable("VISOR_VERSION_CODE").orNull?.toInt() ?: 1
-        versionName = providers.environmentVariable("VISOR_VERSION_NAME").orNull ?: "0.1"
-        buildConfigField("boolean", "TAGGED", providers.environmentVariable("VISOR_VERSION_NAME").isPresent.toString())
+        applicationId = "uk.plexpoint.prism"
+        versionCode = 1
+        versionName = "0.1.0"
+        // Prism has a different signing key and must never suggest an upstream APK.
+        buildConfigField("boolean", "TAGGED", "false")
     }
 
-    // The release key comes from the environment: the CI's secrets, or a shell that exports the same names.
-    // It is PKCS12, so the key has the keystore's password.
-    val keystore = providers.environmentVariable("VISOR_KEYSTORE").orNull?.let(::file)
-        ?.also { require(it.exists()) { "VISOR_KEYSTORE points at a missing file: $it" } }
-    signingConfigs {
-        if (keystore != null) {
-            create("release") {
-                storeFile = keystore
-                storePassword = providers.environmentVariable("VISOR_KEYSTORE_PASSWORD").get()
-                keyAlias = providers.environmentVariable("VISOR_KEY_ALIAS").get()
-                keyPassword = providers.environmentVariable("VISOR_KEYSTORE_PASSWORD").get()
-            }
-        }
-    }
-
+    // The release script signs after Gradle exits, keeping signing material out of the configuration cache.
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.findByName("release")
             // Phones only; the emulator runs debug builds.
-            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+            ndk { abiFilters += listOf("arm64-v8a") }
         }
     }
 
+    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("prismJni").get().asFile)
+    testOptions.unitTests {
+        isIncludeAndroidResources = true
+        all {
+            it.maxHeapSize = "3g"
+            it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+            it.jvmArgs("--enable-native-access=ALL-UNNAMED")
+        }
+    }
     buildFeatures { buildConfig = true }
 
     // The glasses' model, stored uncompressed so the stage reads it without inflating.
@@ -56,6 +50,12 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation("androidx.test:core:1.7.0")
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     implementation(project(":core:design"))
     implementation(project(":core:protocol"))
     implementation(project(":core:transport"))

@@ -20,3 +20,10 @@ interface Messaging {
     /** The conversations in the phone's notifications now, newest first. */
     fun chats(): List<PhoneChat>
 }
+
+/** A local action from an actual voice turn. No model output enters this path. */
+interface SpokenCommands {
+    fun handles(words: String, reply: Boolean): Boolean
+    suspend fun hear(words: String, reply: Boolean, exact: String): String?
+    fun reset()
+}

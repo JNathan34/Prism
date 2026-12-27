@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ai_consent_title">¿Enviar preguntas a %1$s?</string>
-    <string name="ai_consent_text">Para responder, Visor envía a %1$s lo que necesita cada pregunta:</string>
+    <string name="ai_consent_text">Para responder, Prism envía a %1$s lo que necesita cada pregunta:</string>
     <string name="ai_consent_words">Lo que preguntas, como texto o como sonido</string>
     <string name="ai_consent_photo">Una foto de las gafas, cuando la pregunta la necesita</string>
     <string name="ai_consent_memory">Los datos que el asistente recuerda de ti</string>

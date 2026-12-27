@@ -87,7 +87,7 @@ class DisplayConfirm @Inject constructor(
     }
 
     private companion object {
-        const val APP = "com.macedonga.visor"
+        const val APP = "uk.plexpoint.prism"
         const val GO = "go"
         const val CANCEL = "cancel"
         // Inside the glasses' wait for an answer, with time left for the model to speak after.

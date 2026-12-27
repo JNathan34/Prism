@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ai_consent_title">将问题发送给 %1$s？</string>
-    <string name="ai_consent_text">为了回答，Visor 会将每个问题所需的以下内容发送给 %1$s：</string>
+    <string name="ai_consent_text">为了回答，Prism 会将每个问题所需的以下内容发送给 %1$s：</string>
     <string name="ai_consent_words">你的问题，以文字或语音形式</string>
     <string name="ai_consent_photo">问题需要时，眼镜拍摄的照片</string>
     <string name="ai_consent_memory">助手记住的关于你的信息</string>

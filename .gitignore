@@ -10,8 +10,17 @@ captures/
 
 # Signing material, never commit
 *.jks
+*.p12
+*.pfx
+*.dpapi
+*.apk
+*.aab
+*.idsig
+*.env
+*.db
+*.db-shm
+*.db-wal
 *.keystore
-!debug.keystore
 keystore.properties
 
 # Credentials. The owner key is imported at runtime and stays on the device.

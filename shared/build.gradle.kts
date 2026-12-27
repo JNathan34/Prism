@@ -9,8 +9,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// What the two phone apps share: the screens, written once. On an iPhone it is also the app's one framework,
-// VisorCore, with the iPhone's own Bluetooth link: one framework, so the modules share one Kotlin runtime.
+// The shared Visor screens compiled for Prism on Android.
 kotlin {
     compilerOptions.freeCompilerArgs.add("-Xexpect-actual-classes")
 
@@ -21,13 +20,6 @@ kotlin {
         // The words travel as Compose resources.
         androidResources { enable = true }
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
-    }
-
-    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
-        target.binaries.framework {
-            baseName = "VisorCore"
-            isStatic = true
-        }
     }
 
     sourceSets.commonMain.dependencies {
@@ -48,10 +40,6 @@ kotlin {
         implementation(libs.jetbrains.lifecycle.viewmodel.compose)
         // What a pair last said is kept as JSON.
         implementation(libs.kotlinx.serialization.json)
-    }
-    sourceSets.iosMain.dependencies {
-        // The assistant, in the framework with the rest.
-        implementation(project(":core:assistant"))
     }
     sourceSets.androidMain.dependencies {
         // The pair is drawn by Filament; a computer that shows the same pair is told its pose.

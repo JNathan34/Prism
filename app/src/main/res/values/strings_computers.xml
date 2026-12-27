@@ -4,7 +4,7 @@
     <string name="computers_link">Link a computer</string>
     <string name="computers_get">Get Visor for your computer at visor.macedonga.com/desktop</string>
     <string name="computers_empty_title">Visor on your computer</string>
-    <string name="computers_empty_text">Open Visor on the computer, then read the code it shows.</string>
+    <string name="computers_empty_text">Open Prism on the computer, then read the code it shows.</string>
     <string name="computers_ask_title">Link this computer?</string>
     <string name="computers_ask_text">It gets your photos and videos, and can change the glasses\' settings.</string>
     <string name="computers_ask_confirm">Link</string>
@@ -17,11 +17,11 @@
     <string name="computers_other_code">That is not a computer\'s code</string>
     <string name="computers_no_camera">The camera is not available</string>
     <string name="computers_torch">Light</string>
-    <string name="computers_camera_denied">Visor needs the camera to read the code.</string>
-    <string name="computers_network_denied">Visor needs the local network to reach the computer.</string>
+    <string name="computers_camera_denied">Prism needs the camera to read the code.</string>
+    <string name="computers_network_denied">Prism needs the local network to reach the computer.</string>
     <string name="computers_port_taken">Another app on the phone uses port 7334.</string>
     <string name="search_words_computers">computer,desktop,pc,mac,windows,linux,laptop,qr,code,link</string>
     <!-- What iOS shows when it asks for the camera and the local network. -->
     <string name="computers_camera_why">To read the code your computer shows when you link it.</string>
-    <string name="computers_network_why">Visor brings photos and videos from your glasses over Wi-Fi, and lets the computers you link connect to it.</string>
+    <string name="computers_network_why">Prism brings photos and videos from your glasses over Wi-Fi, and lets the computers you link connect to it.</string>
 </resources>

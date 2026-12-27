@@ -1,16 +1,15 @@
 package com.macedonga.visor
 
+import com.macedonga.visor.prism.directGlasses
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -56,21 +55,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val dark = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = dark, navigationBarStyle = dark)
         val open = if (savedInstanceState == null) intent?.let { it.getStringExtra(EXTRA_OPEN) ?: computerOf(it) } else null
         open?.let(::take)
-        // The mark opens the app where the system splash leaves it, unless the launch goes straight somewhere else.
-        val mark = savedInstanceState == null && open == null
         setContent {
             VisorTheme {
-                var left by remember { mutableStateOf(false) }
                 if (demo.value) {
-                    DemoRoute(onLeave = {
-                        left = true
-                        demo.value = false
-                    })
+                    DemoRoute(onLeave = { demo.value = false })
                 } else {
-                    VisorNav(opens.receiveAsFlow(), mark && !left, onDemo = { demo.value = true })
+                    VisorNav(opens.receiveAsFlow(), onDemo = { demo.value = true })
                     // Before the assistant sends a service anything, the person says it may.
                     AiConsentAsk(assistant)
                 }
@@ -89,7 +83,7 @@ class MainActivity : ComponentActivity() {
     // Also after the system's association dialog, which returns here.
     override fun onResume() {
         super.onResume()
-        if (demo.value) return
+        if (demo.value || !directGlasses()) return
         observeCompanions(this, log)
         GlassesService.hearInBackground(this)
     }

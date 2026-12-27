@@ -2,9 +2,9 @@
 <resources>
     <string name="computers_title">Máy tính</string>
     <string name="computers_link">Kết nối máy tính</string>
-    <string name="computers_get">Tải Visor cho máy tính của bạn tại visor.macedonga.com/desktop</string>
-    <string name="computers_empty_title">Visor trên máy tính</string>
-    <string name="computers_empty_text">Mở Visor trên máy tính rồi quét mã mà nó hiển thị.</string>
+    <string name="computers_get">Tải Prism cho máy tính của bạn tại visor.macedonga.com/desktop</string>
+    <string name="computers_empty_title">Prism trên máy tính</string>
+    <string name="computers_empty_text">Mở Prism trên máy tính rồi quét mã mà nó hiển thị.</string>
     <string name="computers_ask_title">Kết nối máy tính này?</string>
     <string name="computers_ask_text">Máy tính sẽ nhận ảnh và video của bạn, và có thể thay đổi cài đặt của kính.</string>
     <string name="computers_ask_confirm">Kết nối</string>
@@ -17,11 +17,11 @@
     <string name="computers_other_code">Đây không phải mã của máy tính</string>
     <string name="computers_no_camera">Không dùng được camera</string>
     <string name="computers_torch">Đèn</string>
-    <string name="computers_camera_denied">Visor cần camera để đọc mã.</string>
-    <string name="computers_network_denied">Visor cần mạng nội bộ để kết nối với máy tính.</string>
+    <string name="computers_camera_denied">Prism cần camera để đọc mã.</string>
+    <string name="computers_network_denied">Prism cần mạng nội bộ để kết nối với máy tính.</string>
     <string name="computers_port_taken">Một ứng dụng khác trên điện thoại đang dùng cổng 7334.</string>
     <string name="search_words_computers">computer,desktop,pc,mac,windows,linux,laptop,qr,code,link,máy tính,mã,kết nối,liên kết</string>
     <!-- What iOS shows when it asks for the camera and the local network. -->
     <string name="computers_camera_why">Để đọc mã mà máy tính hiển thị khi bạn kết nối.</string>
-    <string name="computers_network_why">Visor lấy ảnh và video từ kính của bạn qua Wi-Fi, và cho các máy tính bạn kết nối truy cập vào Visor.</string>
+    <string name="computers_network_why">Prism lấy ảnh và video từ kính của bạn qua Wi-Fi, và cho các máy tính bạn kết nối truy cập vào Prism.</string>
 </resources>

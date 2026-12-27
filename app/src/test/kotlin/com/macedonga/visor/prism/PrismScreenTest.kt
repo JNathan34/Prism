@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package com.macedonga.visor.prism
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.navigation3.runtime.NavKey
+import com.macedonga.visor.core.assistant.Provider
+import com.macedonga.visor.core.design.VisorTheme
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+@Config(sdk = [35], application = Application::class, qualifiers = "w412dp-h892dp-port-xhdpi")
+class PrismScreenTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private var current by mutableStateOf(HomeState(Route.META, null, false, false, null, false, false, false))
+    private var opened: NavKey? = null
+    private var primary = false
+
+    private fun home(scale: Float = 1f) {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) {
+                VisorTheme {
+                    PrismHome(current, { provider ->
+                        current = current.copy(route = if (provider == null) Route.META else Route.COMPANION,
+                            selected = provider, ready = provider != null)
+                    }, { opened = it }, { primary = true })
+                }
+            }
+        }
+    }
+
+    private fun picture(name: String) {
+        compose.waitForIdle()
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val file = File("build/screens/$name.png")
+        file.parentFile?.mkdirs()
+        file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        assertTrue(bitmap.width > 300 && bitmap.height > 300)
+    }
+
+    @Test fun assistantAndNavigation() {
+        home()
+        compose.onNodeWithText("Meta AI").assertIsSelected()
+        compose.onNodeWithText("Open Meta AI").assertIsDisplayed()
+        picture("home")
+        compose.onNodeWithText("ChatGPT").performClick()
+        compose.onNodeWithText("ChatGPT").assertIsSelected()
+        compose.onNodeWithText("Talk to ChatGPT").assertIsDisplayed().performClick()
+        assertTrue(primary)
+        picture("chatgpt")
+        compose.onNodeWithText("WhatsApp").performClick()
+        assertEquals(MessagesKey, opened)
+        compose.onNodeWithText("All assistants").performClick()
+        assertEquals(ProvidersKey, opened)
+        compose.onNodeWithContentDescription("Settings").performClick()
+        assertEquals(OptionsKey, opened)
+        compose.runOnIdle { current = current.copy(route = Route.DIRECT, connected = true, battery = 82L, hasPair = true) }
+        compose.onNodeWithText("82%").assertIsDisplayed()
+        compose.onNodeWithText("Glasses").performClick()
+        assertEquals(com.macedonga.visor.HomeKey, opened)
+        picture("direct-fixture")
+    }
+
+    @Test @Config(qualifiers = "w375dp-h730dp-port-xhdpi")
+    fun compactScreen() {
+        home()
+        compose.onNodeWithText("Open Meta AI").performScrollTo().assertIsDisplayed()
+        picture("compact")
+    }
+
+    @Test @Config(qualifiers = "w800dp-h375dp-land-xhdpi")
+    fun landscape() {
+        home()
+        compose.onNodeWithText("Claude").performScrollTo().performClick()
+        compose.onNodeWithText("Talk to Claude").performScrollTo().assertIsDisplayed()
+        picture("landscape")
+    }
+
+    @Test @Config(qualifiers = "w375dp-h760dp-port-xhdpi")
+    fun largeType() {
+        home(2f)
+        compose.onNodeWithText("Gemini").performScrollTo().performClick()
+        compose.onNodeWithText("Talk to Gemini").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("WhatsApp").assertIsDisplayed()
+        picture("large-type")
+    }
+
+    @Test @Config(qualifiers = "w850dp-h1250dp-port-mdpi")
+    fun tablet() {
+        home()
+        compose.onNodeWithText("Open Meta AI").assertIsDisplayed()
+        picture("tablet")
+    }
+
+    @Test fun voiceControls() {
+        var muted = false
+        var ended = false
+        compose.setContent {
+            VisorTheme {
+                CallScreen("Gemini Live", VoiceState(VoicePhase.LISTENING, true, "Wayfarer"), false,
+                    {}, { muted = true }, {}, { ended = true }, {})
+            }
+        }
+        compose.onNodeWithText("Listening").assertIsDisplayed()
+        picture("talk-fixture")
+        compose.onNodeWithText("Mute").performClick()
+        compose.onNodeWithText("End session").performClick()
+        assertTrue(muted && ended)
+    }
+}

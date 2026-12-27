@@ -2,9 +2,9 @@
 <resources>
     <string name="computers_title">Компьютеры</string>
     <string name="computers_link">Подключить компьютер</string>
-    <string name="computers_get">Получите Visor для компьютера на visor.macedonga.com/desktop</string>
-    <string name="computers_empty_title">Visor на компьютере</string>
-    <string name="computers_empty_text">Откройте Visor на компьютере и считайте код, который он покажет.</string>
+    <string name="computers_get">Получите Prism для компьютера на visor.macedonga.com/desktop</string>
+    <string name="computers_empty_title">Prism на компьютере</string>
+    <string name="computers_empty_text">Откройте Prism на компьютере и считайте код, который он покажет.</string>
     <string name="computers_ask_title">Подключить этот компьютер?</string>
     <string name="computers_ask_text">Он получает ваши фото и видео и может менять настройки очков.</string>
     <string name="computers_ask_confirm">Подключить</string>
@@ -17,11 +17,11 @@
     <string name="computers_other_code">Это не код компьютера</string>
     <string name="computers_no_camera">Камера недоступна</string>
     <string name="computers_torch">Фонарик</string>
-    <string name="computers_camera_denied">Visor нужна камера, чтобы считать код.</string>
-    <string name="computers_network_denied">Visor нужна локальная сеть, чтобы связаться с компьютером.</string>
+    <string name="computers_camera_denied">Prism нужна камера, чтобы считать код.</string>
+    <string name="computers_network_denied">Prism нужна локальная сеть, чтобы связаться с компьютером.</string>
     <string name="computers_port_taken">Другое приложение на телефоне использует порт 7334.</string>
     <string name="search_words_computers">computer,desktop,pc,mac,windows,linux,laptop,qr,code,link,компьютер,код,подключить</string>
     <!-- What iOS shows when it asks for the camera and the local network. -->
     <string name="computers_camera_why">Чтобы прочитать код, который показывает компьютер при подключении.</string>
-    <string name="computers_network_why">Visor получает фото и видео с ваших очков по Wi-Fi и даёт подключённым компьютерам связаться с ним.</string>
+    <string name="computers_network_why">Prism получает фото и видео с ваших очков по Wi-Fi и даёт подключённым компьютерам связаться с ним.</string>
 </resources>

@@ -321,7 +321,7 @@ internal class LiveModelSession(
     }
 
     private fun sendGptLiveStart(socket: WebSocket) {
-        val voicePrompt = "You are the voice of Visor in a pair of Meta smart glasses. Speak naturally and concisely in " +
+        val voicePrompt = "You are the voice of Prism in a pair of Meta smart glasses. Speak naturally and concisely in " +
             "${locale.getDisplayLanguage(ENGLISH)}, matching the language the wearer speaks. No lists, markdown, emoji or URLs. " +
             "Rely on your responses backend whenever tools, memories, web search or the camera view are needed."
         val audio = JSONObject().put("format", JSONObject().put("type", "audio/pcm").put("rate", 24_000))

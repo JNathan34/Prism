@@ -22,8 +22,8 @@
     <string name="home_set_up">Configurer les lunettes</string>
     <string name="home_key_refused_meta_ai">L\'application Meta AI les utilise peut-être</string>
     <string name="key_refused_meta_ai_title">L\'application Meta AI a peut-être repris les lunettes</string>
-    <string name="key_refused_meta_ai_text">Désinstallez-la d\'abord, sinon elle les reprendra.</string>
-    <string name="key_refused_uninstall_meta_ai">Désinstaller l\'application Meta AI</string>
+    <string name="key_refused_meta_ai_text">Fermez Meta AI lorsque Prism contrôle les lunettes. Revenez au mode Meta pour reconnecter l’application officielle.</string>
+    <string name="key_refused_uninstall_meta_ai">Ouvrir les paramètres de Meta AI</string>
     <string name="key_refused_set_up_again">Configurer à nouveau</string>
     <string name="home_import">Importer</string>
     <string name="home_place_media">Galerie</string>
@@ -173,7 +173,7 @@
     <string name="live_problem_not_connected">Les lunettes ne sont pas connectées.</string>
     <string name="live_problem_wifi_off">Le Wi-Fi est désactivé.</string>
     <string name="live_problem_wifi_busy">Le Wi-Fi vers les lunettes est occupé.</string>
-    <string name="live_problem_wifi_direct">Visor a besoin de l\'autorisation pour les appareils Wi-Fi à proximité.</string>
+    <string name="live_problem_wifi_direct">Prism a besoin de l\'autorisation pour les appareils Wi-Fi à proximité.</string>
     <string name="live_problem_no_key">Configurez ces lunettes sur ce téléphone.</string>
     <string name="live_problem_join">Les lunettes n\'ont pas pu joindre le téléphone.</string>
     <string name="live_problem_session">Les lunettes n\'ont pas répondu en Wi-Fi.</string>
@@ -240,10 +240,10 @@
     <string name="live_stopped_heat">Les lunettes ont arrêté la caméra : elles sont trop chaudes</string>
     <string name="live_stopped_battery">Les lunettes ont arrêté la caméra : la batterie est faible</string>
     <string name="live_stopped_folded">Les lunettes ont arrêté la caméra : elles ont été pliées</string>
-    <string name="live_problem_vpn">Excluez Visor du VPN.</string>
+    <string name="live_problem_vpn">Excluez Prism du VPN.</string>
     <string name="live_drops">Le flux s\'interrompt sans cesse</string>
     <string name="live_use_glasses_host">Utiliser le Wi-Fi des lunettes</string>
-    <string name="live_problem_local_network">Visor a besoin de l\'accès au réseau local.</string>
+    <string name="live_problem_local_network">Prism a besoin de l\'accès au réseau local.</string>
     <string name="live_problem_no_network">Définissez un réseau Wi-Fi dans les paramètres de la vue en direct.</string>
     <string name="live_settings_wifi">Wi-Fi</string>
     <string name="live_wifi_connection">Connexion</string>
@@ -333,7 +333,7 @@
     <string name="meta_ai_listening">Écoute…</string>
     <string name="meta_ai_release_cancel">Relâchez pour annuler</string>
     <string name="meta_ai_not_heard">Rien entendu.</string>
-    <string name="meta_ai_mic">Visor a besoin du microphone pour vous entendre.</string>
+    <string name="meta_ai_mic">Prism a besoin du microphone pour vous entendre.</string>
     <string name="meta_ai_continuing">Suite · %1$s</string>
     <string name="meta_ai_new">Nouvelle conversation</string>
     <string name="meta_ai_remembered">Mémorisé · %1$s</string>
@@ -422,7 +422,7 @@
     <string name="settings_how_drive">Écrit dans le stockage des lunettes, %1$s</string>
     <string name="settings_how_nothing">Aucune table ne le nomme</string>
     <string name="settings_mapping">Correspondance : confiance %1$s</string>
-    <string name="settings_never_written">Visor n\'écrit jamais ce paramètre.</string>
+    <string name="settings_never_written">Prism n\'écrit jamais ce paramètre.</string>
     <string name="settings_no_way_to_write">Les lunettes ne permettent pas d\'écrire ce paramètre.</string>
     <string name="settings_in_phone_settings">Dans les paramètres du téléphone</string>
     <string name="settings_flags">Indicateurs de fonctionnalités</string>
@@ -469,7 +469,7 @@
     <string name="settings_kit_client_name">Nom</string>
     <string name="settings_kit_client_create">Créer</string>
     <string name="settings_kit_client_token">Jeton pour %1$s</string>
-    <string name="settings_kit_client_token_once">Copiez-le maintenant : Visor ne l\'affiche qu\'une seule fois.</string>
+    <string name="settings_kit_client_token_once">Copiez-le maintenant : Prism ne l\'affiche qu\'une seule fois.</string>
     <string name="settings_kit_client_webhook">URL de webhook (facultatif)</string>
     <string name="settings_kit_client_posts">envoie vers %1$s</string>
     <string name="kit_consent_title">Autoriser %1$s à utiliser vos lunettes ?</string>
@@ -481,11 +481,11 @@
     <string name="kit_scope_band">Lire les gestes du Neural Band et le faire vibrer</string>
     <string name="kit_scope_display">Afficher du texte sur le Display</string>
     <string name="kit_scope_name_state">État</string>
-    <string name="kit_scope_pairs">Voir toutes vos lunettes configurées dans Visor, avec leur nom et apparence, et choisir la paire à connecter</string>
+    <string name="kit_scope_pairs">Voir toutes vos lunettes configurées dans Prism, avec leur nom et apparence, et choisir la paire à connecter</string>
     <string name="kit_scope_name_inputs">Tactile et boutons</string>
     <string name="kit_scope_inputs">Savoir quand vous touchez ou balayez le pavé tactile, ou appuyez sur un bouton des lunettes</string>
     <string name="kit_scope_name_microphone">Microphone</string>
-    <string name="kit_scope_microphone">Transcrire en texte ce que les microphones des lunettes entendent, pendant que l\'application ou Visor est à l\'écran</string>
+    <string name="kit_scope_microphone">Transcrire en texte ce que les microphones des lunettes entendent, pendant que l\'application ou Prism est à l\'écran</string>
     <string name="kit_scope_name_pairs">Vos lunettes</string>
     <string name="kit_scope_name_camera">Caméra</string>
     <string name="kit_scope_name_band">Neural Band</string>
@@ -516,7 +516,7 @@
     <string name="tile_partly">En partie activé</string>
     <string name="tile_refused">Refusé</string>
     <string name="settings_notifications">Notifications sur les lunettes</string>
-    <string name="settings_notifications_sub">Les notifications du téléphone, envoyées aux lunettes. Désactivé, Visor n\'en envoie aucune.</string>
+    <string name="settings_notifications_sub">Les notifications du téléphone, envoyées aux lunettes. Désactivé, Prism n\'en envoie aucune.</string>
     <string name="settings_notifications_locked">Uniquement téléphone verrouillé</string>
     <string name="settings_notifications_locked_sub">Lorsque vous utilisez le téléphone, ses notifications restent dessus.</string>
 
@@ -623,7 +623,7 @@
     <string name="glasses_set_up_new">Configurer d\'autres lunettes</string>
     <string name="glasses_forget">Oublier ces lunettes</string>
     <string name="glasses_forget_title">Oublier ces lunettes ?</string>
-    <string name="glasses_forget_text">Visor se déconnecte et supprime leur clé. Pour les réutiliser, configurez-les à nouveau.</string>
+    <string name="glasses_forget_text">Prism se déconnecte et supprime leur clé. Pour les réutiliser, configurez-les à nouveau.</string>
 
     <string name="ai_answer">Répondre avec votre modèle</string>
     <string name="ai_answer_sub">Désactivé, l\'assistant des lunettes fonctionne sans le téléphone.</string>
@@ -636,7 +636,7 @@
     <string name="ai_provider_chatgpt_sub">Votre abonnement Plus ou Pro</string>
     <string name="ai_provider_openai_sub">Clé API</string>
     <string name="ai_get_key">Obtenir une clé</string>
-    <string name="ai_chatgpt_not_shared">Abonnement non partagé avec Visor</string>
+    <string name="ai_chatgpt_not_shared">Abonnement non partagé avec Prism</string>
     <string name="ai_pick_model">Choisir un modèle</string>
     <string name="ai_see_limits">Voir les limites</string>
     <string name="ai_add_credit">Ajouter du crédit</string>
@@ -646,6 +646,7 @@
     <string name="ai_refused_key">La clé API a été refusée. Collez-la de nouveau ou créez-en une autre.</string>
     <string name="ai_key_where">Créez une clé sur %1$s, copiez-la, puis collez-la ici.</string>
     <string name="ai_chatgpt_account">Compte ChatGPT</string>
+    <string name="ai_chatgpt_other_sub">Si la page ChatGPT affiche une erreur, ou pour changer de compte ou d’espace de travail</string>
     <string name="ai_chatgpt_continue">Continuer avec ChatGPT</string>
     <string name="ai_chatgpt_using">Abonnement ChatGPT utilisé</string>
     <string name="ai_chatgpt_manage">Gérer l\'utilisation</string>
@@ -655,7 +656,7 @@
     <string name="ai_chatgpt_plan_text">L\'utilisation éligible dans cette application passe par votre abonnement ChatGPT. Gérez-la dans vos paramètres ChatGPT.</string>
     <string name="ai_chatgpt_got_it">Compris</string>
     <string name="ai_chatgpt_declined">Connexion annulée</string>
-    <string name="ai_chatgpt_not_eligible">ChatGPT ne partage pas votre abonnement avec Visor. Dans les paramètres ChatGPT, sous Utilisation, autorisez Visor à utiliser votre abonnement, puis réessayez.</string>
+    <string name="ai_chatgpt_not_eligible">ChatGPT ne partage pas votre abonnement avec Prism. Dans les paramètres ChatGPT, sous Utilisation, autorisez Prism à utiliser votre abonnement, puis réessayez.</string>
     <string name="ai_chatgpt_expired">Déconnecté : reconnectez-vous</string>
     <string name="ai_chatgpt_failed">Échec de la connexion : %1$s</string>
     <string name="ai_web_unavailable">Ce modèle ne peut pas chercher sur le web</string>
@@ -760,17 +761,17 @@
     <string name="access_calendar">Calendrier</string>
     <string name="access_calendar_why">Pour que Meta AI puisse vous indiquer ce qui figure dans votre calendrier.</string>
     <string name="access_location_always">Position, en permanence</string>
-    <string name="access_location_always_why">Pour noter le lieu même lorsque Visor est fermé. Choisissez « Toujours autoriser ».</string>
-    <string name="access_location_always_why_iphone">Pour noter le lieu même lorsque Visor est fermé. Choisissez « Toujours ».</string>
+    <string name="access_location_always_why">Pour noter le lieu même lorsque Prism est fermé. Choisissez « Toujours autoriser ».</string>
+    <string name="access_location_always_why_iphone">Pour noter le lieu même lorsque Prism est fermé. Choisissez « Toujours ».</string>
     <string name="access_wifi">Wi-Fi à proximité</string>
     <string name="access_wifi_why">Pour les importations et la vue en direct en Wi-Fi Direct.</string>
     <string name="access_companion">Appareil associé</string>
-    <string name="access_companion_why">Pour que l\'assistant puisse ouvrir un itinéraire ou de la musique sur le téléphone quand Visor est en arrière-plan.</string>
+    <string name="access_companion_why">Pour que l\'assistant puisse ouvrir un itinéraire ou de la musique sur le téléphone quand Prism est en arrière-plan.</string>
     <string name="texts_photo">Photo</string>
     <string name="texts_video">Vidéo</string>
     <string name="texts_attachment">Pièce jointe</string>
     <string name="texts_refused_title">SMS non autorisés</string>
-    <string name="texts_refused">Autorisez les SMS pour Visor sur le téléphone.</string>
+    <string name="texts_refused">Autorisez les SMS pour Prism sur le téléphone.</string>
 
     <string name="advanced_title">Paramètres avancés</string>
     <string name="advanced_read_again">Relire</string>
@@ -813,7 +814,7 @@
     <string name="adv_increase">Augmenter</string>
     <string name="adv_value_n">Valeur %1$s</string>
     <string name="adv_stored_as">Stocké comme %1$d</string>
-    <string name="adv_unreadable">Les lunettes contiennent une valeur que Visor ne peut pas lire.</string>
+    <string name="adv_unreadable">Les lunettes contiennent une valeur que Prism ne peut pas lire.</string>
     <string name="adv_not_mapped">Sa structure n\'est pas mappée.</string>
     <string name="adv_entry_unreadable">Illisible, conservé tel quel</string>
     <plurals name="adv_unknown_fields">
@@ -842,14 +843,14 @@
     <string name="backup_restore">Restaurer</string>
     <string name="backup_restored">Restauré</string>
     <string name="backup_restoring">Écriture sur les lunettes : %1$d sur %2$d</string>
-    <string name="backup_not_ours">Ce fichier n\'est pas une sauvegarde Visor</string>
+    <string name="backup_not_ours">Ce fichier n\'est pas une sauvegarde Prism</string>
     <string name="backup_save_failed">Impossible d\'enregistrer le fichier</string>
     <string name="backup_restore_failed">Restauration impossible</string>
     <plurals name="backup_settings_not_restored">
         <item quantity="one">%1$d paramètre des lunettes non restauré</item>
         <item quantity="other">%1$d paramètres des lunettes non restaurés</item>
     </plurals>
-    <string name="backup_visor_only">Visor uniquement</string>
+    <string name="backup_visor_only">Prism uniquement</string>
     <string name="backup_encrypted">Chiffrée</string>
     <string name="backup_include_keys">Inclure les clés et comptes</string>
     <string name="backup_keys_warn_title">Inclure les clés et comptes ?</string>
@@ -875,12 +876,12 @@
     <string name="backup_restored_with_keys">Restauré avec les clés et comptes</string>
     <string name="backup_restored_pair_hint">Clés restaurées. Jumelez vos lunettes dans les paramètres Bluetooth d\'Android pour vous connecter sans les réinitialiser.</string>
     <string name="backup_restore_title">Restaurer la sauvegarde du %1$s ?</string>
-    <string name="backup_restore_text">Les paramètres de Visor et %1$d sur les lunettes.</string>
-    <string name="backup_restore_away">Les paramètres de Visor uniquement. Connectez les lunettes et restaurez à nouveau pour leurs %1$d paramètres.</string>
-    <string name="backup_restore_keys_only">Les paramètres de Visor, les connexions enregistrées, les clés API et les jetons seront restaurés.</string>
+    <string name="backup_restore_text">Les paramètres de Prism et %1$d sur les lunettes.</string>
+    <string name="backup_restore_away">Les paramètres de Prism uniquement. Connectez les lunettes et restaurez à nouveau pour leurs %1$d paramètres.</string>
+    <string name="backup_restore_keys_only">Les paramètres de Prism, les connexions enregistrées, les clés API et les jetons seront restaurés.</string>
     <plurals name="backup_restore_keys_pairs">
-        <item quantity="one">Les paramètres de Visor, les clés de %1$d paire de lunettes, les connexions enregistrées, les clés API et les jetons seront restaurés.</item>
-        <item quantity="other">Les paramètres de Visor, les clés de %1$d paires de lunettes, les connexions enregistrées, les clés API et les jetons seront restaurés.</item>
+        <item quantity="one">Les paramètres de Prism, les clés de %1$d paire de lunettes, les connexions enregistrées, les clés API et les jetons seront restaurés.</item>
+        <item quantity="other">Les paramètres de Prism, les clés de %1$d paires de lunettes, les connexions enregistrées, les clés API et les jetons seront restaurés.</item>
     </plurals>
 
     <string name="about_title">À propos</string>
@@ -890,13 +891,13 @@
     <string name="about_discuss">Lancer une discussion</string>
     <string name="about_star">Laisser une étoile</string>
     <string name="about_privacy">Politique de confidentialité</string>
-    <string name="star_title">Vous appréciez Visor ?</string>
+    <string name="star_title">Vous appréciez Prism ?</string>
     <string name="star_ok">Ajouter une étoile sur GitHub</string>
     <string name="star_no">Plus tard</string>
     <string name="star_never">Ne plus afficher</string>
-    <string name="about_sum_update">Visor %1$s, %2$s disponible</string>
+    <string name="about_sum_update">Prism %1$s, %2$s disponible</string>
     <string name="update_channel">Mises à jour</string>
-    <string name="update_ready">Visor %1$s est disponible</string>
+    <string name="update_ready">Prism %1$s est disponible</string>
     <string name="update_ready_text">Télécharger sur GitHub</string>
     <string name="update_look">Rechercher des mises à jour</string>
 
@@ -906,13 +907,13 @@
     <string name="event_log_clear_title">Effacer le journal ?</string>
     <string name="event_log_empty">Rien ne s\'est encore passé</string>
     <string name="event_log_bug_report">Obtenir un rapport de bug des lunettes</string>
-    <string name="bug_report_asked">Rapport de bug en route vers Download/Visor</string>
+    <string name="bug_report_asked">Rapport de bug en route vers Download/Prism</string>
     <string name="bug_report_asked_share">Rapport de bug en cours. La feuille de partage s\'ouvrira dès qu\'il arrivera.</string>
 
     <!-- Configuration initiale -->
     <string name="onboard_begin">Commencer</string>
     <string name="onboard_restore">Restaurer depuis une sauvegarde</string>
-    <string name="onboard_access_title">Ce que demande Visor</string>
+    <string name="onboard_access_title">Ce que demande Prism</string>
     <string name="onboard_skip">Pas maintenant</string>
     <string name="onboard_continue">Continuer</string>
     <string name="onboard_needed">Requis</string>
@@ -947,7 +948,7 @@
     <string name="onboard_keep_close">Gardez-les près du téléphone.</string>
     <string name="onboard_ready">Prêt.</string>
     <string name="onboard_ready_sub">Ce téléphone est désormais propriétaire de %1$s.</string>
-    <string name="onboard_open">Ouvrir Visor</string>
+    <string name="onboard_open">Ouvrir Prism</string>
     <string name="onboard_failed">Non configurées</string>
     <string name="onboard_wrong_owner">Ces lunettes appartiennent à un autre compte Meta. Connectez-vous avec celui qui les a configurées dans l\'application Meta AI, ou réinitialisez les lunettes.</string>
     <string name="onboard_stopped_at">Arrêté à : %1$s</string>
@@ -1060,7 +1061,7 @@
     <string name="features_refused">Les lunettes ont conservé l\'ancienne valeur. Réessayez.</string>
     <string name="features_restart_title">Redémarrez les lunettes</string>
     <string name="features_how">Comment l\'utiliser</string>
-    <string name="features_changes">Ce que Visor modifie</string>
+    <string name="features_changes">Ce que Prism modifie</string>
     <string name="features_turn_on">Activer</string>
     <string name="features_turn_off">Désactiver</string>
     <string name="feature_cf">Focus conversation</string>
@@ -1299,7 +1300,7 @@
     <string name="toolkit_channel">Configuration des lunettes pour les applications</string>
     <string name="toolkit_notification">Configuration des lunettes pour les applications</string>
     <string name="toolkit_title">Autoriser les applications à utiliser l\'écran des lunettes ?</string>
-    <string name="toolkit_body">%1$s souhaite afficher du contenu sur l\'écran de vos lunettes. Visor configure vos lunettes une seule fois pour cela.</string>
+    <string name="toolkit_body">%1$s souhaite afficher du contenu sur l\'écran de vos lunettes. Prism configure vos lunettes une seule fois pour cela.</string>
     <string name="toolkit_allow">Configurer</string>
     <string name="toolkit_deny">Pas maintenant</string>
     <string name="toolkit_ready">Vos lunettes sont prêtes</string>
@@ -1307,12 +1308,12 @@
     <string name="toolkit_close">Fermer</string>
     <string name="toolkit_step_key">Vérification de vos lunettes</string>
     <string name="toolkit_step_app">Installation de l\'application toolkit de Meta</string>
-    <string name="toolkit_step_manifest">Ajout de Visor à vos lunettes</string>
+    <string name="toolkit_step_manifest">Ajout de Prism à vos lunettes</string>
     <string name="toolkit_step_permissions">Autorisation du toolkit</string>
     <string name="kit_scope_name_motion">Mouvement</string>
     <string name="kit_scope_motion">Lire les mouvements et rotations de vos lunettes et de votre Neural Band, plusieurs fois par seconde, via leurs capteurs.</string>
     <string name="toolkit_point_app">Installe l\'application toolkit de Meta sur vos lunettes</string>
-    <string name="toolkit_point_trust">Ajoute Visor aux appareils de confiance de vos lunettes</string>
+    <string name="toolkit_point_trust">Ajoute Prism aux appareils de confiance de vos lunettes</string>
     <string name="toolkit_point_once">Une seule fois par paire de lunettes</string>
     <string name="toolkit_background">Vous pouvez fermer cet écran. La configuration continue et sa notification suit sa progression.</string>
     <string name="toolkit_ready_sub">Les applications peuvent désormais utiliser l\'écran et les capteurs de mouvement de vos lunettes.</string>

@@ -7,11 +7,11 @@
     <string name="webapps_url">Adresse (https)</string>
     <string name="webapps_bluetooth">Appareils Bluetooth à proximité</string>
     <string name="webapps_bluetooth_failed">Modification impossible : %1$s</string>
-    <string name="webapps_access">Accès Visor</string>
+    <string name="webapps_access">Accès Prism</string>
     <string name="webapps_saving_read">Lecture de la configuration des lunettes. Cette opération n\'a lieu qu\'une fois et peut prendre une minute.</string>
     <string name="webapps_saving_send">Enregistrement sur les lunettes…</string>
     <string name="webapps_summary_bluetooth">Bluetooth</string>
-    <string name="webapps_summary_visor">Visor : %1$s</string>
+    <string name="webapps_summary_visor">Prism : %1$s</string>
     <string name="webapps_tools">Outils d\'applications web pour l\'assistant</string>
     <string name="webapps_tools_sub">Une application web ouverte sur les lunettes peut fournir des outils à votre assistant, par exemple pour ajouter des éléments à sa liste. Ce réglage modifie la configuration des lunettes.</string>
     <string name="webapps_on_glasses">Sur les lunettes</string>
