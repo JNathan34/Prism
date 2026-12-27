@@ -73,7 +73,7 @@ Bluetooth media only provides audio. For an automatic answer about your view you
 ### Link a camera alongside Bluetooth
 
 1. Pair your Wayfarers with Meta AI. This test build uses [Meta’s Android toolkit](https://github.com/meta/meta-wearables-dat-android). In Meta AI settings, open **App info**, tap the app version five times and enable **Developer Mode** if available. Meta may require account verification.
-2. Select your assistant in Prism, then open **Settings → Glasses camera → Link with Meta AI**. Approve Prism in Meta AI and allow camera access. If access is unavailable, continue using voice only or use [an existing direct pairing](#optional-direct-control).
+2. Select your assistant in Prism, then open **Settings → Glasses camera → Link with Meta AI**. Approve Prism in Meta AI and allow camera access. Without access you can keep using voice. [Direct control](#optional-direct-control) is a separate option for people with an existing pairing backup.
 3. Choose the **same pair** for Bluetooth audio and camera. Check the recipient shown before approving. If you change between ChatGPT, Gemini and preview, you must select the camera again to replace that approval. An existing 0.5.0 camera link is for ChatGPT only.
 4. To remove access, open **Glasses camera → Turn off glasses camera**. To remove the toolkit link too, use **Unlink from Meta AI** while linked.
 
@@ -83,7 +83,7 @@ With Prism auto-listening on, say **“Hey Jarvis, what am I looking at?”** A 
 
 ### Share with the phone app
 
-In **phone Gemini** mode, tap **Take a glasses photo**. You can **Discard photo** or **Share with Gemini**. If the app has no compatible image handler, tap **Share photo…** and choose Gemini if listed. Ask your question there. “Hey Google” alone cannot trigger the Ray-Ban camera. To put a shortcut on Home, choose **Settings → Customise Prism → Bottom buttons → Camera**.
+To share a picture with **phone Gemini**, use the Meta AI camera link above. Tap **Take a glasses photo**. You can **Discard photo** or **Share with Gemini**. If the app has no compatible image handler, tap **Share photo…** and choose Gemini if listed. Ask your question there. “Hey Google” alone cannot trigger the Ray-Ban camera. To put a shortcut on Home, choose **Settings → Customise Prism → Bottom buttons → Camera**.
 
 An unshared preview expires after one minute or when you leave the page. On sharing, Prism gives Android temporary read access for up to 90 seconds. The receiving app can keep its own copy. Check the image before sharing and respect other people’s privacy.
 
