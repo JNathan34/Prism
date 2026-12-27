@@ -54,9 +54,10 @@ data class AssistantConfig(
     val phraseBaseUrl: String = "",
     val phraseApiKey: String = "",
     val phraseModel: String = "",
+    val usePhraseServer: Boolean = true,
 ) {
     /** The model for a question the custom wake phrase started, or null when that phrase uses the main one. */
-    val phraseConfig: AssistantConfig? get() = if (phraseBaseUrl.isBlank()) null
+    val phraseConfig: AssistantConfig? get() = if (!usePhraseServer || phraseBaseUrl.isBlank()) null
         else copy(provider = Provider.OPENAI_COMPATIBLE, baseUrl = phraseBaseUrl, apiKey = phraseApiKey, model = phraseModel, linesModel = "")
 
     /** A model can answer: a service needs its key or sign-in, an OpenAI-compatible server may need neither. */
@@ -226,8 +227,13 @@ class AssistantConfigStore(private val prefs: Prefs) {
         val c = _config.value
         if (c.provider == to) return
         val slots = runCatching { JSONObject(prefs.getString(SLOTS, null) ?: "{}") }.getOrDefault(JSONObject())
-        slots.put(c.provider.name, JSONObject().put("key", c.apiKey).put("model", c.model).put("lines", c.linesModel))
-        prefs.edit().putString(SLOTS, slots.toString()).apply()
+        // Do not touch the device keystore just to switch away from an empty, never-used account.
+        // An existing slot is always updated, including a sign-out that cleared its credentials.
+        if (slots.optJSONObject(c.provider.name) != null || c.apiKey.isNotEmpty() ||
+            c.model.isNotEmpty() || c.linesModel.isNotEmpty()) {
+            slots.put(c.provider.name, JSONObject().put("key", c.apiKey).put("model", c.model).put("lines", c.linesModel))
+            prefs.edit().putString(SLOTS, slots.toString()).apply()
+        }
         val slot = slots.optJSONObject(to.name)
         // If Live AI was sharing the old provider's key, keep that key on Live AI now that the main provider moved.
         val carriedLiveKey = if (c.liveProvider == c.provider && c.liveApiKey.isBlank()) c.apiKey else c.liveApiKey
@@ -340,6 +346,8 @@ class AssistantConfigStore(private val prefs: Prefs) {
         val moved = next.provider != before.provider || next.baseUrl != before.baseUrl || next.model != before.model ||
             next.linesModel != before.linesModel
         val accountChanged = next.provider != before.provider || next.api != before.api ||
+            next.usePhraseServer != before.usePhraseServer || next.phraseBaseUrl != before.phraseBaseUrl ||
+            next.phraseApiKey != before.phraseApiKey ||
             next.apiKey != before.apiKey || (next.provider == Provider.CHATGPT && next.chatGpt != before.chatGpt)
         if (accountChanged) providerSince = currentTimeMillis()
         prefs.edit()
@@ -364,6 +372,7 @@ class AssistantConfigStore(private val prefs: Prefs) {
             .putString("phrase_base_url", next.phraseBaseUrl)
             .putString("phrase_api_key", next.phraseApiKey)
             .putString("phrase_model", next.phraseModel)
+            .putBoolean("use_phrase_server", next.usePhraseServer)
             .putBoolean("quiet_after_actions", next.quietAfterActions)
             .putString("speech_language", next.speechLanguage)
             .putString("instructions", next.instructions)
@@ -412,6 +421,7 @@ class AssistantConfigStore(private val prefs: Prefs) {
             phraseBaseUrl = prefs.getString("phrase_base_url", d.phraseBaseUrl).orEmpty(),
             phraseApiKey = prefs.getString("phrase_api_key", d.phraseApiKey).orEmpty(),
             phraseModel = prefs.getString("phrase_model", d.phraseModel).orEmpty(),
+            usePhraseServer = prefs.getBoolean("use_phrase_server", d.usePhraseServer),
             quietAfterActions = prefs.getBoolean("quiet_after_actions", d.quietAfterActions),
             speechLanguage = prefs.getString("speech_language", d.speechLanguage).orEmpty(),
             instructions = prefs.getString("instructions", d.instructions).orEmpty(),

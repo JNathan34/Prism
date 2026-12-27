@@ -117,7 +117,8 @@ fun MetaAiPage(model: MetaAi, onSettings: () -> Unit, onMemories: () -> Unit, on
     val mood = assistantMood(attention.value, phase, livePhase, phoneListening, waiting, speech.active, configured)
     val tintPhoto by rememberDiaryPhoto(newest?.image?.takeIf { it.isNotEmpty() && nowMillis() - newest.at < TINT_MS }, 64)
     val tint = remember(tintPhoto) { tintPhoto?.let(::averageColor) }
-    AnimateLight(light, lookOf(mood, colors, tint))
+    // A resting diary should not request frames continuously while the reader is idle.
+    val activeLight = mood != AssistantMood.REST && mood != AssistantMood.UNSET
 
     // Which conversation the composer would add to: one picked, a new one, or the one still open.
     var continuing by rememberSaveable { mutableStateOf<String?>(null) }
@@ -172,15 +173,18 @@ fun MetaAiPage(model: MetaAi, onSettings: () -> Unit, onMemories: () -> Unit, on
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val fadePx = with(density) { LIGHT_FADE.toPx() }
         val scrolled by remember { derivedStateOf { if (list.firstVisibleItemIndex > 0) 1f else (list.firstVisibleItemScrollOffset / fadePx).coerceIn(0f, 1f) } }
-        val awake by animateFloatAsState(if (mood == AssistantMood.REST || mood == AssistantMood.UNSET) 0f else 1f, tween(600), label = "awake")
+        val awake by animateFloatAsState(if (activeLight) 1f else 0f, tween(360), label = "awake")
 
-        LightPool(
-            light, Offset(0.5f, 0.2f), Size(0.62f, 0.4f), Size(0.001f, 0.001f),
-            Modifier
-                .fillMaxWidth()
-                .height(maxWidth * 1.25f)
-                .graphicsLayer { alpha = max(1f - scrolled * 0.9f, awake) },
-        )
+        if (activeLight || awake > 0f) {
+            AnimateLight(light, lookOf(mood, colors, tint))
+            LightPool(
+                light, Offset(0.5f, 0.2f), Size(0.62f, 0.4f), Size(0.001f, 0.001f),
+                Modifier
+                    .fillMaxWidth()
+                    .height(maxWidth * 1.25f)
+                    .graphicsLayer { alpha = awake * max(1f - scrolled * 0.9f, awake) },
+            )
+        }
 
         LazyColumn(
             state = list,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.macedonga.visor.prism
+import androidx.compose.foundation.selection.selectable
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,17 +31,19 @@ import com.macedonga.visor.core.assistant.Provider
 import com.macedonga.visor.core.design.Visor
 import com.macedonga.visor.ui.VisorIcons as Icons
 
-internal val Ice = Color(0xFFA4C9FF)
-internal val Lilac = Color(0xFFBEAEFF)
-internal val Mint = Color(0xFF64E5BB)
-internal val Glass = Color(0xFF17191F)
-internal val RowLine = Color(0x18FFFFFF)
-internal val Ink = Color(0xFF090A0E)
-internal val White = Color(0xFFF6F7FC)
-internal val Dim = Color(0xFFB0B4C1)
-internal val Soft = Color(0xFF989EAE)
-internal val Highlight = Color(0xFF24334B)
-internal val CardShape = RoundedCornerShape(24.dp)
+// These follow the same palette as the gallery, pairing flow and native settings screens.
+internal val LightMode @Composable get() = Visor.colors.canvas.red > .5f
+internal val Ice @Composable get() = if (LightMode) Color(0xFF245BA7) else Color(0xFFA9C9FF)
+internal val Lilac @Composable get() = if (LightMode) Color(0xFF6A48AB) else Color(0xFFC2B7FF)
+internal val Mint @Composable get() = if (LightMode) Color(0xFF006F4B) else Color(0xFF6FDFBC)
+internal val Glass @Composable get() = Visor.colors.surface
+internal val RowLine @Composable get() = Visor.colors.hairline
+internal val Ink @Composable get() = Visor.colors.canvas
+internal val White @Composable get() = Visor.colors.textPrimary
+internal val Dim @Composable get() = Visor.colors.textSecondary
+internal val Soft @Composable get() = Visor.colors.textTertiary
+internal val Highlight @Composable get() = if (LightMode) Color(0xFFE0EAFE) else Color(0xFF25334A)
+internal val CardShape = RoundedCornerShape(21.dp)
 
 @Composable
 internal fun Brand(size: Dp = 33.dp) {
@@ -62,7 +65,7 @@ internal fun ProviderSymbol(provider: Provider?, size: Dp = 32.dp) {
         Provider.OPENAI_COMPATIBLE -> null
     }
     val bg = when (provider) {
-        Provider.OPENAI -> Color(0xFF0B0C0E)
+        Provider.OPENAI, Provider.GROK -> Color(0xFF0B0C0E)
         Provider.OPENAI_COMPATIBLE -> Highlight
         Provider.OPENROUTER -> Color.White
         else -> Color.Transparent
@@ -98,8 +101,8 @@ internal fun Action(
     text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, primary: Boolean = true,
     enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit,
 ) {
-    val fg = if (danger) Color(0xFFFF9C97) else if (primary) Ink else White
-    val bg = if (danger) Color(0xFF3F2428) else if (primary) White else Color(0xFF24262D)
+    val fg = if (danger) Visor.colors.signal else if (primary) Ink else White
+    val bg = if (danger) Visor.colors.signal.copy(alpha = .10f) else if (primary) White else Visor.colors.raised
     Row(modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(32.dp))
         .background(if (enabled) bg else Glass)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -130,7 +133,7 @@ internal fun Section(title: String, trailing: String = "", action: (() -> Unit)?
 
 @Composable
 internal fun Group(modifier: Modifier = Modifier, body: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().clip(CardShape).background(Glass).border(1.dp, Color(0x0CFFFFFF), CardShape),
+    Column(modifier.fillMaxWidth().clip(CardShape).background(Glass),
         content = body)
 }
 
@@ -141,11 +144,11 @@ internal fun Rule(start: Dp = 62.dp) {
 
 @Composable
 internal fun Detail(
-    icon: ImageVector, title: String, sub: String = "", tint: Color = Ice,
+    icon: ImageVector, title: String, sub: String = "", tint: Color = White,
     trailing: @Composable (() -> Unit)? = null, leading: @Composable (() -> Unit)? = null, action: (() -> Unit)? = null,
 ) {
     val tap = if (action == null) Modifier else Modifier.clickable(role = Role.Button, onClick = action)
-    Row(Modifier.fillMaxWidth().then(tap).heightIn(min = 62.dp).padding(horizontal = 18.dp, vertical = 14.dp),
+    Row(Modifier.fillMaxWidth().then(tap).heightIn(min = 60.dp).padding(horizontal = 17.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (leading == null) Icon(icon, null, Modifier.size(25.dp), tint = tint) else leading()
         Spacer(Modifier.width(17.dp))
@@ -186,7 +189,27 @@ internal fun Page(
             Header(title, back, end)
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
                 .padding(start = 21.dp, end = 21.dp, top = 7.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
+                verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
         }
+    }
+}
+
+@Composable
+internal fun Option(
+    title: String, selected: Boolean, summary: String = "", icon: @Composable (() -> Unit)? = null,
+    action: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = action)
+        .heightIn(min = 58.dp).padding(horizontal = 18.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            icon()
+            Spacer(Modifier.width(16.dp))
+        }
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = White, style = Visor.type.body, fontWeight = FontWeight.Medium)
+            if (summary.isNotBlank()) Note(summary, Modifier.padding(top = 3.dp))
+        }
+        if (selected) Icon(Icons.Check, null, Modifier.size(22.dp), tint = LocalStyle.current.finish.accent)
     }
 }

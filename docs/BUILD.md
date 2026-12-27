@@ -4,7 +4,7 @@ The repository contains the Android app, the common Visor modules it uses, the n
 
 ## Prerequisites
 
-- Windows with Git and Java. Use PowerShell 7 for the optional HTML guide and Windows PowerShell 5.1 for the optional SAPI fixtures. The tested JDK is the JetBrains runtime bundled with Android Studio (Java 25). The app targets Java 17 bytecode.
+- Windows with Git and Java. Use PowerShell 7.2+ for the HTML guide and an x64 Windows desktop with an English SAPI voice for the optional speech fixtures. The tested JDK is the JetBrains runtime bundled with Android Studio (Java 25). The app targets Java 17 bytecode.
 - Android SDK platform 37, Build Tools 36.0.0 and platform-tools. Use Android Studio's SDK Manager. Set `ANDROID_HOME` to the SDK directory.
 - Android NDK r29 and Go 1.27.5 for the optional WhatsApp client. Set `ANDROID_NDK_HOME` and add Go to PATH. The script uses the Windows x64 host toolchain.
 - Internet access for the first Gradle, Go, speech model and Robolectric dependency downloads. There is no custom build server. The Gradle wrapper and version catalogue select dependencies.
@@ -35,22 +35,22 @@ try {
 }
 .\scripts\Prepare-Voice.ps1
 .\scripts\Build-WhatsApp.ps1
-.\gradlew.bat :app:testDebugUnitTest :app:assembleRelease --console=plain --max-workers=4
+.\gradlew.bat :core:assistant:testAndroidHostTest :app:testDebugUnitTest :app:assembleRelease --console=plain --max-workers=4
 .\gradlew.bat :app:lintRelease --no-parallel --max-workers=1 --no-configuration-cache --console=plain
 ```
 
-Run **Prepare-Voice** before opening a fresh checkout in Android Studio. The script uses Windows curl.exe and tar.exe to fetch the Android speech engine and four model packages from public releases. SHA-256 digests are checked before extraction. Only the Android library and selected runtime data enter the APK. The checked dependencies are cached in %LOCALAPPDATA%\Prism\WakeTools and staged under .prism-deps. Gradle clean preserves them. The release script performs this step automatically. The phone needs no model downloads from Prism. The ~145 MB Supertonic neural voice files account for much of the extra size in 0.4.0. Read the [model use restrictions](../app/src/main/assets/licenses/supertonic.txt) before using the voice engine.
+Run **Prepare-Voice** before opening a fresh checkout in Android Studio. It uses curl.exe and tar.exe to fetch the Android inference engine, Silero, the English recognizer and the voice model. It checks the SHA-256 digest of every download and stages the selected files in .prism-deps. Gradle packages only the named speech files. The download cache in %LOCALAPPDATA%\Prism\WakeTools survives a Gradle clean. The release script prepares these assets automatically.
 
-To test actual speech, run **.\scripts\Test-Wake.ps1** in Windows PowerShell 5.1 on an x64 machine with at least one installed English desktop voice. It uses SAPI to generate synthetic recordings locally and loads the matching verified Windows native runtime into the optional OfflineWakeTest and PrismSpeechTest. It exercises “Hey Jarvis”, “Hey Meta”, alternate names, single-breath and two-part questions, utterance endpoints, transcription, confirmation and wake detection after extended simulated quiet and reconnection. It also renders each of the six voice samples to `app/build/voice-samples` and checks the output level, duration and sample rate. It never opens the microphone or accesses a real provider. The normal Gradle suite skips those native tests unless `PRISM_VOICE_FIXTURES` is set to the generated fixture directory. You can run `pwsh -File scripts/Write-Setup.ps1` after generating samples to build a self-contained HTML guide under `build/release`. Its screenshots are the checked-in Android test renders.
+For the optional speech tests run **.\scripts\Test-Wake.ps1**. The script generates spoken questions using Windows SAPI and verifies the Windows JNI package before loading it. FrameEnglishTest exercises transcription of post-wake questions, complete and interrupted utterances and silence. PrismSpeechTest renders six samples to app/build/voice-samples and checks the audio. Neither test needs a microphone or a provider account. They are enabled in the full suite when PRISM_VOICE_FIXTURES points to the generated frame-commands-v1 directory. Run **.\scripts\Write-Setup.ps1** after generating samples to build the illustrated HTML guide in build/release.
 
-The normal suite uses simulated Android devices and a local stand-in for the ChatGPT Responses transport. The Android-only tests use the installed APK’s native speech engine and Meta’s MockDeviceKit with a generated test image. Use a disposable Android 12+ test device with a supported ABI and no personal accounts or paired glasses. Run these separately from the host tests.
+The host suite uses simulated Android devices, controlled AI transports and synthetic frames. Android instrumentation exercises the installed app’s native components on device. Use a disposable Android 12+ test device with a supported ABI, no personal accounts and no paired glasses. The following two commands build the packages and run the installed-device tests.
 
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest --console=plain --max-workers=4
 .\gradlew.bat :app:connectedDebugAndroidTest --console=plain --max-workers=4
 ```
 
-The personal build resolves Meta Wearables DAT core and camera 1.2.0 from Maven. The optional camera path uses Developer Mode with an existing Meta AI pairing. The toolkit’s mock device library is excluded from the app’s release dependencies. See [third-party terms](THIRD-PARTY.md) before distributing builds.
+A release build can use a pairing imported by the wearer. As [upstream documents](https://github.com/macedonga/visor#build-from-source), a public source build does not contain Meta’s private first-pairing credentials. Do not add credentials, keys or exported user backups to the repository.
 
 With CGO enabled and a Windows C compiler such as LLVM-MinGW on PATH, the Go suite also runs an offline SQLite lifecycle test. For that host test use `$env:CGO_ENABLED = "1"` and `$env:CC = "clang.exe"` before running `go test`. Also run `go test -race -count=2 ./...` inside the Go module to check for concurrency problems.
 
@@ -59,6 +59,10 @@ Run lint separately. Simultaneous analysis of the same Kotlin files by the regul
 The native build generates `app/build/prismJni` for ARM64 and x86-64. A Gradle clean removes these files. Re-run the native build after cleaning or changing Go sources. After Prepare-Voice, a checkout built with `gradlew.bat :app:assembleDebug` can use drafts and notification replies without Go. The linked-device option needs the native library. Development builds can record protocol frames and expose test controls. Keep them off personal accounts.
 
 Go dependency notices are checked in. When changing the dependency graph, run `scripts/Write-WhatsAppNotices.ps1` after downloading the pinned modules and review the updated notices.
+
+## Keep the GitHub pictures current
+
+Run **.\scripts\Refresh-Screens.ps1** to regenerate the Android UI tests and copy just the PNGs listed in [the screen guide](SCREENS.md). Review the pictures before committing. The script reads local test output and does not publish anything. After a full host run, **.\scripts\Refresh-Screens.ps1 -FromLastRun -Check** compares the published images without writing. Rebuild the illustrated HTML with **.\scripts\Write-Setup.ps1** after changing the guide, screenshots or voice samples.
 
 ## Sign a release
 
@@ -70,9 +74,9 @@ For a **new** signing identity, run the following after a successful build.
 
 This writes the installer and its SHA-256 checksum under `build/release`. A fresh key creates a separate Android update identity. The default key store and its user-bound Windows DPAPI password file live together in `%LOCALAPPDATA%\Prism\Signing`. Preserve both privately on this Windows account. A different key cannot update an existing install. Losing access may require uninstalling and losing local data. Never commit or distribute these files.
 
-For subsequent builds, run `scripts/Build-Release.ps1` without switches. It compiles the ARM64 library, runs the Android tests and builds the release before signing. `-UseExistingBuild` skips compilation and assumes current outputs. `-IncludeSource` adds a matching source ZIP from a clean Git commit. It needs a Git checkout. A source archive without the Git metadata can still build and sign without this switch. Use `-Output` to choose the destination folder.
+For subsequent builds, run `scripts/Build-Release.ps1` without switches. It compiles the ARM64 library, runs the host tests for the app and assistant and builds the release before signing. `-UseExistingBuild` skips compilation and assumes current outputs. `-IncludeSource` adds a matching source ZIP from a clean Git commit. It needs a Git checkout. A source archive without the Git metadata can still build and sign without this switch. Use `-Output` to choose the destination folder.
 
-The script checks the application ID, signature, 16 KB zip alignment and presence of the native WhatsApp and offline speech components. The release has code 6, version 0.6.0, minimum API level 31 and target API level 37. English Hands-free and standard English Talk use the bundled models. Talk in other languages depends on Android speech services. No provider tokens or Meta app setup credentials are needed to compile the default package.
+The script checks the application ID, signature, 16 KB ZIP alignment, packaged speech models, native libraries and merged manifest. It rejects phone microphone, camera and audio-routing permissions. This release is 0.7.0, code 7, ARM64, minimum API 31, target API 37. Only the selected glasses supply assistant speech and photos. The built-in English voice runs locally. No account, provider token or Meta app secret is required to compile.
 
 ## Update
 

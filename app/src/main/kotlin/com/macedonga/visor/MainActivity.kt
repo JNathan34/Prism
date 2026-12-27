@@ -4,13 +4,15 @@ import com.macedonga.visor.prism.directGlasses
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import com.macedonga.visor.core.identity.IdentityStore
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.compose.runtime.mutableStateOf
-import com.macedonga.visor.connection.GlassesService
 import com.macedonga.visor.core.assistant.AssistantConfigStore
-import com.macedonga.visor.core.design.VisorTheme
 import com.macedonga.visor.link.DesktopDoor
 import com.macedonga.visor.log.EventLog
 import com.macedonga.visor.phone.observeCompanions
@@ -28,6 +30,7 @@ class MainActivity : ComponentActivity() {
 
     @Inject lateinit var updates: Updates
     @Inject lateinit var log: EventLog
+    @Inject lateinit var identities: IdentityStore
     @Inject lateinit var computers: DesktopDoor
     @Inject lateinit var assistant: AssistantConfigStore
 
@@ -44,14 +47,10 @@ class MainActivity : ComponentActivity() {
         val open = if (savedInstanceState == null) intent?.let { it.getStringExtra(EXTRA_OPEN) ?: computerOf(it) } else null
         open?.let(::take)
         setContent {
-            VisorTheme {
-                if (demo.value) {
-                    DemoRoute(onLeave = { demo.value = false })
-                } else {
-                    com.macedonga.visor.prism.PrismStyle {
-                        VisorNav(opens.receiveAsFlow(), onDemo = { demo.value = true })
-                    }
-                    // Before the assistant sends a service anything, the person says it may.
+            com.macedonga.visor.prism.PrismStyle {
+                if (demo.value) DemoRoute(onLeave = { demo.value = false })
+                else {
+                    VisorNav(opens.receiveAsFlow(), onDemo = { demo.value = true })
                     AiConsentAsk(assistant)
                 }
             }
@@ -62,8 +61,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (demo.value || !directGlasses()) return
-        observeCompanions(this, log)
-        GlassesService.hearInBackground(this)
+        lifecycleScope.launch(Dispatchers.IO) {
+            val address = runCatching { identities.chosen()?.glassesAddress }.getOrNull() ?: return@launch
+            observeCompanions(this@MainActivity, log, address)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -84,6 +85,8 @@ class MainActivity : ComponentActivity() {
         const val OPEN_UPDATE = "update"
         const val EXTRA_OPEN = "open"
         const val OPEN_GALLERY = "gallery"
+        const val OPEN_HOME = "prism_home"
+        const val OPEN_GLASSES = "prism_glasses"
         const val OPEN_LIVE = "live"
         const val OPEN_META_AI = "metaai"
         const val OPEN_ACCOUNTS = "accounts"

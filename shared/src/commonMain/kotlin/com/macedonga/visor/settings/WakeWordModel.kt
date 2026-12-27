@@ -40,7 +40,6 @@ interface WakeWordModel {
         const val TAKES = 3
         const val MIN_LETTERS = 4
 
-        /** Any phrase the wearer records, one word or several, of at least [MIN_LETTERS] letters. */
-        fun validPhrase(text: String): Boolean = text.trim().length >= MIN_LETTERS
+        fun validPhrase(text: String): Boolean = com.macedonga.visor.core.assistant.FrameWake.trainable(text)
     }
 }

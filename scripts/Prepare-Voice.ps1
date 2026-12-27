@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $dest = Join-Path (Split-Path -Parent $PSScriptRoot) '.prism-deps'
 $assets = Join-Path $dest 'assets\voice'
 $speech = Join-Path $dest 'assets\speech'
-foreach ($folder in @($Cache, $dest, "$assets\wake", "$assets\english", $speech)) {
+foreach ($folder in @($Cache, $dest, "$assets\english", $speech)) {
     New-Item -ItemType Directory -Force -Path $folder | Out-Null
 }
 
@@ -39,28 +39,20 @@ function Copy-VoiceArtifact([string]$Source, [string]$Target) {
 
 $engine = Get-VoiceArtifact 'v2.0.4' 'sherpa-onnx-static-link-onnxruntime-2.0.4.aar' '0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087'
 $vad = Get-VoiceArtifact 'asr-models' 'silero_vad.onnx' '9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6'
-$kw = 'sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01'
 $asr = 'sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06'
-$keywords = Get-VoiceArtifact 'kws-models' "$kw.tar.bz2" 'f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a'
 $english = Get-VoiceArtifact 'asr-models' "$asr.tar.bz2" 'c8676e5ff9ac2a85296e53ee0fd4d5fb1db6770e7a7647166eeafe349ade6834'
 Copy-VoiceArtifact $engine "$dest\sherpa-onnx-2.0.4.aar"
 Copy-VoiceArtifact $vad "$assets\silero_vad.onnx"
 # Extract only the files used by the app, outside the Gradle assets tree.
 $stage = Join-Path $dest 'extracted'
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
-$ending = '-epoch-12-avg-2-chunk-16-left-64.int8.onnx'
 $parts = @('encoder','decoder','joiner')
-$files = @("$kw/tokens.txt") + @($parts | ForEach-Object { "$kw/$_$ending" })
-& tar.exe -xjf $keywords -C $stage @files
-if ($LASTEXITCODE) { throw 'Could not unpack wake model.' }
 $files = @("$asr/tokens.txt") + @($parts | ForEach-Object { "$asr/$_.onnx" })
 & tar.exe -xjf $english -C $stage @files
 if ($LASTEXITCODE) { throw 'Could not unpack transcription model.' }
 foreach ($part in $parts) {
-    Copy-VoiceArtifact "$stage\$kw\$part$ending" "$assets\wake\$part.onnx"
     Copy-VoiceArtifact "$stage\$asr\$part.onnx" "$assets\english\$part.onnx"
 }
-Copy-VoiceArtifact "$stage\$kw\tokens.txt" "$assets\wake\tokens.txt"
 Copy-VoiceArtifact "$stage\$asr\tokens.txt" "$assets\english\tokens.txt"
 # Supertone's Supertonic 3 (int8). Model terms are included in assets/licenses/supertonic.txt.
 $voice = 'sherpa-onnx-supertonic-3-tts-int8-2026-05-11'

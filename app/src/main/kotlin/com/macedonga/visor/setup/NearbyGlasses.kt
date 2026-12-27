@@ -75,7 +75,10 @@ class NearbyGlasses @Inject constructor(@ApplicationContext private val context:
                 if (advert?.product in PRODUCT_BANDS) return
                 val device = result.device
                 val name = record.deviceName ?: runCatching { device.name }.getOrNull() ?: nameOf(advert?.product)
-                if (BAND_NAME.containsMatchIn(name)) return
+                if (BAND_NAME.containsMatchIn(name) || OTHER_WEARABLE.containsMatchIn(name)) return
+                // A Meta manufacturer id alone also belongs to headsets. Only glasses can be set up here.
+                if (productName(advert?.product) == null && !GLASSES_NAME.containsMatchIn(name) &&
+                    record.serviceUuids?.any { it.uuid == META_LE_SERVICE } != true) return
                 val paired = try { device.bondState == BluetoothDevice.BOND_BONDED } catch (_: SecurityException) {
                     close(SecurityException("Bluetooth access changed"))
                     return
@@ -112,7 +115,7 @@ class NearbyGlasses @Inject constructor(@ApplicationContext private val context:
     @SuppressLint("MissingPermission")
     fun bonded(): List<NearbyPair> = runCatching {
         adapter?.bondedDevices.orEmpty()
-            .filter { d -> d.name?.let { GLASSES_NAME.containsMatchIn(it) && !BAND_NAME.containsMatchIn(it) } == true }
+            .filter { d -> d.name?.let { GLASSES_NAME.containsMatchIn(it) && !OTHER_WEARABLE.containsMatchIn(it) && !BAND_NAME.containsMatchIn(it) } == true }
             .map { NearbyPair(it.address, it.name, null, pairing = false, bonded = true) }
     }.getOrDefault(emptyList())
 
@@ -327,7 +330,8 @@ class NearbyGlasses @Inject constructor(@ApplicationContext private val context:
         const val LINK_GONE_MS = 10_000L
         const val BAND_SCAN_MS = 15_000L
         const val POLL_MS = 400L
-        val GLASSES_NAME = Regex("ray-?ban|meta|oakley|stories", RegexOption.IGNORE_CASE)
+        val GLASSES_NAME = Regex("""\b(?:ray[ -]?ban|wayfarer|oakley(?:[ -]meta)?|meta[ -](?:glasses|wayfarer|display|skyler|headliner))\b""", RegexOption.IGNORE_CASE)
+        val OTHER_WEARABLE = Regex("""\b(?:quest|oculus|headphones?|headsets?|buds|nova|earbuds?|earphones?)\b""", RegexOption.IGNORE_CASE)
     }
 }
 

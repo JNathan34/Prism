@@ -57,8 +57,10 @@ class PairingTransferTest {
     }
 
     @Test fun invalidAddressAndOversizedFilesAreRejected() {
-        assertThrows(IllegalArgumentException::class.java) {
-            pairingFromBackup(encrypted(backup(address = "https://example.invalid/")), passphrase)
+        for (bad in listOf("https://example.invalid/", "02:00:00:00:00:00", "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                pairingFromBackup(encrypted(backup(address = bad)), passphrase)
+            }
         }
         assertThrows(PairingIssue::class.java) {
             pairingFromBackup(ByteArray(8 * 1024 * 1024 + 1).inputStream(), passphrase)

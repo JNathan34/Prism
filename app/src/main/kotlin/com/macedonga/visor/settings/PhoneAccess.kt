@@ -30,7 +30,6 @@ enum class Need(val title: Int, val why: Int) {
     NEARBY(R.string.access_nearby, R.string.access_nearby_why),
     LISTENER(R.string.access_listener, R.string.access_listener_why),
     NOTIFY(R.string.access_notify, R.string.access_notify_why),
-    MIC(R.string.access_mic, R.string.access_mic_why),
     CONTACTS(R.string.access_contacts, R.string.access_contacts_why),
     SMS(R.string.access_sms, R.string.access_sms_why),
     CALLS(R.string.access_calls, R.string.access_calls_why),
@@ -42,7 +41,6 @@ enum class Need(val title: Int, val why: Int) {
     LOCATION_ALWAYS(R.string.access_location_always, R.string.access_location_always_why),
     WIFI(R.string.access_wifi, R.string.access_wifi_why),
     NETWORK(R.string.prism_local_network, R.string.prism_local_network_why),
-    CAMERA(R.string.prism_phone_camera, R.string.prism_phone_camera_why),
 
     /** The glasses as Visor's companion device, granted in Android's own dialog. */
     COMPANION(R.string.access_companion, R.string.access_companion_why),
@@ -52,7 +50,6 @@ enum class Need(val title: Int, val why: Int) {
         NEARBY -> context.allows(Manifest.permission.BLUETOOTH_CONNECT) && context.allows(Manifest.permission.BLUETOOTH_SCAN)
         LISTENER -> context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
         NOTIFY -> Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || context.allows(Manifest.permission.POST_NOTIFICATIONS)
-        MIC -> context.allows(Manifest.permission.RECORD_AUDIO)
         CONTACTS -> context.allows(Manifest.permission.READ_CONTACTS)
         SMS -> context.allows(Manifest.permission.READ_SMS) && context.allows(Manifest.permission.SEND_SMS)
         CALLS -> context.allows(Manifest.permission.READ_CALL_LOG)
@@ -63,7 +60,6 @@ enum class Need(val title: Int, val why: Int) {
         LOCATION_ALWAYS -> context.allows(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         WIFI -> wifiDirectAllowed(context)
         NETWORK -> localNetworkAllowed(context)
-        CAMERA -> context.allows(Manifest.permission.CAMERA)
         COMPANION -> !context.packageManager.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP) || companionAssociated(context)
     }
 
@@ -79,7 +75,6 @@ enum class Need(val title: Int, val why: Int) {
         NEARBY -> arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
         LISTENER -> emptyArray()
         NOTIFY -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
-        MIC -> arrayOf(Manifest.permission.RECORD_AUDIO)
         CONTACTS -> arrayOf(Manifest.permission.READ_CONTACTS)
         SMS -> arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS)
         CALLS -> arrayOf(Manifest.permission.READ_CALL_LOG)
@@ -92,7 +87,6 @@ enum class Need(val title: Int, val why: Int) {
         // On Android 17 Wi-Fi Direct also wants the local network.
         WIFI -> wifiDirectPermissions
         NETWORK -> localNetworkPermissions
-        CAMERA -> arrayOf(Manifest.permission.CAMERA)
         COMPANION -> emptyArray()
     }
 }

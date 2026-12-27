@@ -1,140 +1,144 @@
 package com.macedonga.visor.core.assistant
 
-import android.content.Context
 import android.content.Intent
 import android.icu.util.ULocale
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaFormat
-import android.os.Build
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import java.io.FileOutputStream
-import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
-import java.util.concurrent.LinkedBlockingQueue
-import kotlin.concurrent.thread
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.consumeAsFlow
+import kotlinx.coroutines.launch
+
+/** Only audio decoded on the authenticated assistant channel can enter this pipeline. */
+class FrameAudio(val samples: ShortArray, val atMs: Long)
+
+fun interface FrameRecognizer {
+    /** Start loading weights while the glasses connect, or while the first packets arrive. */
+    fun prepare() {}
+    suspend fun transcribe(frames: Flow<FrameAudio>, words: (String, Long, Long) -> Unit)
+}
 
 /**
- * The server's ears. When the glasses leave recognition to the server (a follow-up after an answer, or a whole
- * Live AI session) they stream their microphone as Opus on s0; here it is decoded and fed to the phone's speech
- * recogniser as its audio source. One recogniser session runs across utterances until [finish] or [stop]. Each
- * utterance goes to [onUtterance] with when it began and ended on the glasses' audio clock.
+ * An utterance opened and closed by the glasses. Their own transcript has priority.
+ * The offline recognizer covers follow-ups and turns where the frames supply only Opus.
+ * A slow recognizer must never block the glasses' control channel or deliver a partial queue.
  */
-class GlassesEars(
-    private val context: Context,
-    private val locale: Locale,
-    private val onUtterance: (text: String, startMs: Long, endMs: Long) -> Unit,
+internal class GlassesEars(
+    private val recognizer: FrameRecognizer?,
+    private val onUtterance: (String, Long, Long) -> Unit,
     private val onProblem: (String) -> Unit,
-    private val onDone: () -> Unit = {},
-    /** The text so far of the utterance being spoken; asked of the recogniser only when given. */
-    private val onPartial: ((String) -> Unit)? = null,
-    /** The recogniser's confidence in the utterance [onUtterance] gets next, from 0 to 1, when it says. */
-    private val onConfidence: (Float) -> Unit = {},
-    /** Keep the decoded 16 kHz audio for [wav], even if the phone cannot run speech recognition. */
-    private val keepAudio: Boolean = false,
-    private val pcmOnly: Boolean = false,
+    private val onDone: () -> Unit,
+    private val keepAudio: Boolean,
+    private val openDecoder: () -> OpusDecoder = { MediaOpusDecoder() },
+    private val elapsedMs: () -> Long = SystemClock::elapsedRealtime,
 ) : Ears {
-    private val main = Handler(Looper.getMainLooper())
-
-    // On-device models go by language and region: the glasses say "en", the phone may hold "en-GB" only.
-    private var tag = speechTag(locale)
-    private var recognizer: SpeechRecognizer? = null
-    private var pipe: Array<ParcelFileDescriptor>? = null
-    private var writer: Thread? = null
-    private val queue = LinkedBlockingQueue<ShortArray>(800)
-    private var decoder: MicOpusDecoder? = null
-
     private class Piece(val atMs: Long, val samples: ShortArray)
     private val recorded = ArrayDeque<Piece>()
     private var recordedSamples = 0
     private var takenUntilMs = Long.MIN_VALUE
+    private val queue = Channel<FrameAudio>(800)
+    private var decoder: MicOpusDecoder? = null
+    private var worker: Job? = null
+    @Volatile private var active = false
+    @Volatile private var ended = false
+    @Volatile private var cancelled = false
+    @Volatile private var loudAt = 0L
 
-    @Volatile
-    private var accepting = false
-    @Volatile
-    private var recognizing = false
-    private var usingOnDevice = false
-    private var reconnected = false
-    @Volatile
-    private var closed = false
+    override fun quietMs(): Long? = loudAt.takeIf { it > 0 }?.let { elapsedMs() - it }
 
-    // The glasses' audio clock: the newest packet's time, and where the current utterance began. An ears hears s0 or
-    // the headset, never both, so one of the two clocks stays 0.
-    @Volatile
-    private var headsetMs = 0L
-    private val clockMs: Long get() = (decoder?.clockMs ?: 0L) + headsetMs
-    @Volatile
-    private var speechFrom = 0L
-    // When the recogniser last heard speech end, 0 while it is speech or before any.
-    @Volatile
-    private var quietSince = 0L
-
-    /** How long the recogniser has heard no speech after some, or null. */
-    override fun quietMs(): Long? = quietSince.takeIf { it > 0 }?.let { SystemClock.elapsedRealtime() - it }
-
-    /** From now on audio is taken; the recogniser starts on the main thread and reads what was queued meanwhile. */
-    override fun start() {
-        if (accepting || closed) return
-        val canRecognize = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            SpeechRecognizer.isRecognitionAvailable(context) &&
-            context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (!canRecognize && !keepAudio) {
-            when {
-                Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> onProblem("hearing the glasses needs Android 13 or newer")
-                !SpeechRecognizer.isRecognitionAvailable(context) -> onProblem("this phone has no speech recognition")
-                else -> onProblem("speech recognition needs the microphone permission; allow it under Meta AI")
-            }
+    @Synchronized override fun start() {
+        if (active || ended) return
+        if (recognizer == null && !keepAudio) {
+            ended = true
+            onDone()
             return
         }
-        if (!pcmOnly) decoder = runCatching { MicOpusDecoder(MediaOpusDecoder(), onProblem) }.getOrElse {
-            onProblem("no Opus decoder: ${it.message}")
+        decoder = try {
+            MicOpusDecoder(openDecoder(), onProblem)
+        } catch (_: Exception) {
+            ended = true
+            onProblem("Could not decode the glasses’ audio")
+            onDone()
             return
         }
-        accepting = true
-        recognizing = canRecognize
-        if (canRecognize) main.post { listen() }
+        active = true
+        if (recognizer != null) {
+            worker = CoroutineScope(Dispatchers.Default).launch {
+                try {
+                    recognizer.transcribe(queue.consumeAsFlow()) { words, from, to ->
+                        if (!cancelled && words.isNotBlank()) onUtterance(words, from, to)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    if (!cancelled) onProblem("Offline recognition failed. Waiting for the glasses’ transcript.")
+                } catch (_: LinkageError) {
+                    if (!cancelled) onProblem("Offline recognition unavailable on this device")
+                }
+            }.also { it.invokeOnCompletion { onDone() } }
+        }
     }
 
-    /** One chunk from the glasses' s0 microphone stream. */
-    override fun hear(chunk: ByteArray) {
-        if (!accepting) return
-        decoder?.decode(chunk, ::take)
+    @Synchronized override fun hear(chunk: ByteArray) {
+        if (active) decoder?.decode(chunk, ::take)
     }
+
+    // The multiplatform interface has a headset input. It is deliberately disconnected here.
+    override fun hearPcm(samples: ShortArray) = Unit
 
     private fun take(samples: ShortArray, ms: Long) {
+        if (cancelled || samples.isEmpty()) return
         if (keepAudio) keep(samples, ms)
-        if (recognizing) queue.offer(samples)
+        if (samples.any { kotlin.math.abs(it.toInt()) >= 600 }) loudAt = elapsedMs()
+        if (!cancelled && recognizer != null && queue.trySend(FrameAudio(samples, ms)).isFailure) {
+            cancelled = true
+            worker?.cancel()
+            queue.cancel()
+            discardRecording()
+        }
     }
 
-    /** 16 kHz 16-bit mono PCM, from the glasses' microphone as a headset rather than from s0. */
-    override fun hearPcm(samples: ShortArray) {
-        if (!accepting) return
-        take(samples, headsetMs)
-        headsetMs += samples.size * 1000L / RATE
-    }
+    override fun finish() = close(drain = true)
 
-    /** The stream ended: what is queued still goes to the recogniser, then it hears the end and gives its result. */
-    override fun finish() {
-        if (!accepting) return
-        accepting = false
-        decoder?.drain(::take)
-        decoder?.reportOdd()
-        if (recognizing) queue.offer(END) else main.post { close() }
-    }
-
-    /** Everything stops now, results or not. */
     override fun stop() {
-        accepting = false
-        main.post { close() }
+        cancelled = true
+        worker?.cancel()
+        queue.cancel()
+        close(drain = false)
+        discardRecording()
+    }
+
+    private fun discardRecording() = synchronized(recorded) {
+        recorded.clear()
+        recordedSamples = 0
+        loudAt = 0L
+    }
+
+    @Synchronized private fun close(drain: Boolean) {
+        if (ended) return
+        ended = true
+        active = false
+        try {
+            if (drain) {
+                decoder?.drain(::take)
+                decoder?.reportOdd()
+            }
+        } finally {
+            runCatching { decoder?.close() }
+            decoder = null
+            queue.close()
+            if (worker == null) onDone()
+        }
     }
 
     /**
@@ -143,7 +147,7 @@ class GlassesEars(
      */
     override fun wav(fromMs: Long?, toMs: Long?, minMs: Long): ByteArray? {
         val samples = synchronized(recorded) {
-            if (recorded.isEmpty()) return null
+            if (cancelled || recorded.isEmpty()) return null
             val last = recorded.last()
             val end = toMs ?: (last.atMs + last.samples.size * 1000L / RATE)
             val start = when {
@@ -183,207 +187,12 @@ class GlassesEars(
         }
     }
 
-    private fun listen() {
-        if (closed) return
-        // The glasses' language, or a held model of the same language while its own downloads (SpeechModels, at launch).
-        tag = SpeechModels.pick(locale)
-        val (read, write) = ParcelFileDescriptor.createPipe().also { pipe = it }
-        // On the phone if it holds the language, else the phone's usual recogniser.
-        val onDevice = tag !in notOnDevice && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-        val r = recognizer ?: (
-            if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
-            ).also {
-            recognizer = it
-            usingOnDevice = onDevice
-            it.setRecognitionListener(Listener())
-        }
-        val intent = recognizeIntent(tag).apply {
-            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read)
-            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
-            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
-            // One session for as long as the pipe is open; each utterance comes back as a segment.
-            putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
-            if (onPartial != null) putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        }
-        r.startListening(intent)
-        val out = FileOutputStream(write.fileDescriptor)
-        // The writer of the last pipe would race this one for the queue.
-        writer?.interrupt()
-        writer = thread(name = "glasses-ears") {
-            try {
-                while (true) {
-                    val chunk = queue.take()
-                    if (chunk === END) break
-                    val bytes = ByteArray(chunk.size * 2)
-                    for (i in chunk.indices) {
-                        bytes[i * 2] = chunk[i].toByte()
-                        bytes[i * 2 + 1] = (chunk[i].toInt() shr 8).toByte()
-                    }
-                    out.write(bytes)
-                }
-            } catch (_: IOException) {
-            } catch (_: InterruptedException) {
-            } finally {
-                // The end of the pipe is the end of the session to the recogniser.
-                runCatching { write.close() }
-            }
-        }
-    }
-
-    /** Recognition failed for good: with the audio kept for the model, only the recogniser goes (#196). */
-    private fun giveUp() = if (keepAudio) stopRecognizing() else close()
-
-    /** The recogniser goes and the audio stays, as on a phone without recognition: [finish] closes the rest. */
-    private fun stopRecognizing() {
-        if (closed || !recognizing) return
-        recognizing = false
-        queue.clear()
-        queue.offer(END)
-        writer?.interrupt()
-        pipe?.forEach { runCatching { it.close() } }
-        pipe = null
-        recognizer?.let { r ->
-            runCatching { r.stopListening() }
-            r.destroy()
-        }
-        recognizer = null
-        if (!accepting) close()
-    }
-
-    private fun close() {
-        if (closed) return
-        closed = true
-        accepting = false
-        queue.clear()
-        queue.offer(END)
-        writer?.interrupt()
-        pipe?.forEach { runCatching { it.close() } }
-        pipe = null
-        recognizer?.let { r ->
-            runCatching { r.stopListening() }
-            r.destroy()
-        }
-        recognizer = null
-        decoder?.close()
-        decoder = null
-        onDone()
-    }
-
-    // When the last few sessions began: a recogniser that ends at once every time is not listening.
-    private val starts = ArrayDeque<Long>()
-
-    /** A session that ended starts again on a fresh pipe while audio is taken. */
-    private fun ended() {
-        main.post {
-            if (!accepting) return@post close()
-            val now = System.currentTimeMillis()
-            starts.addLast(now)
-            while (starts.size > RESTARTS) starts.removeFirst()
-            if (starts.size == RESTARTS && now - starts.first() < RESTART_WINDOW_MS) {
-                onProblem("speech recognition keeps ending at once; stopped listening")
-                return@post giveUp()
-            }
-            relisten(fresh = false)
-        }
-    }
-
-    /** Listening again on a fresh pipe; [fresh] on a new recogniser too. */
-    private fun relisten(fresh: Boolean) {
-        if (fresh) {
-            recognizer?.destroy()
-            recognizer = null
-        }
-        if (!closed) {
-            pipe?.forEach { runCatching { it.close() } }
-            listen()
-        }
-    }
-
-    private inner class Listener : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) = Unit
-        override fun onBeginningOfSpeech() {
-            speechFrom = clockMs
-            quietSince = 0L
-        }
-        override fun onRmsChanged(rmsdB: Float) = Unit
-        override fun onBufferReceived(buffer: ByteArray?) = Unit
-        override fun onEndOfSpeech() {
-            quietSince = SystemClock.elapsedRealtime()
-        }
-        override fun onPartialResults(partialResults: Bundle?) {
-            val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
-            if (!text.isNullOrEmpty()) onPartial?.invoke(text)
-        }
-        override fun onEvent(eventType: Int, params: Bundle?) = Unit
-
-        override fun onError(error: Int) {
-            // The phone has no model for this language yet: ask it to fetch one, and hear on its usual recogniser.
-            if (usingOnDevice && (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)) {
-                notOnDevice += tag
-                onProblem("no on-device speech model for ${tag}; asking the phone to download it, using its usual recogniser meanwhile")
-                main.post {
-                    SpeechModels.prepare(context, locale, onProblem)
-                    relisten(fresh = true)
-                }
-                return
-            }
-            // Refused for want of the microphone, as with Visor in the background: with direct audio on, the model still
-            // gets the recording, so only the recogniser stops.
-            if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS && keepAudio) {
-                onProblem("speech recognition for $tag was refused (no microphone in the background); the audio goes to the model")
-                main.post { stopRecognizing() }
-                return
-            }
-            // Silence ends a session and the next one listens on; anything else stops listening for good.
-            if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) return ended()
-            // The recognition service dropped its connection: once, a fresh recogniser picks up where it was.
-            if (error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED && !reconnected) {
-                reconnected = true
-                main.post { relisten(fresh = true) }
-                return
-            }
-            onProblem(when (error) {
-                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "the phone has no speech recognition for $tag; stopped listening"
-                SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "speech recognition for $tag is unavailable; download its speech model or check the network"
-                else -> "speech recognition error $error for $tag; stopped listening"
-            })
-            main.post { giveUp() }
-        }
-
-        override fun onResults(results: Bundle?) {
-            heard(results)
-            ended()
-        }
-
-        override fun onSegmentResults(segmentResults: Bundle) = heard(segmentResults)
-
-        override fun onEndOfSegmentedSession() {
-            ended()
-        }
-    }
-
-    private fun heard(bundle: Bundle?) {
-        val text = bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
-        if (!text.isNullOrEmpty()) {
-            // Recognisers that do not score send no array, or 0 for every result.
-            bundle.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()?.takeIf { it > 0f }?.let(onConfidence)
-            onUtterance(text, speechFrom.takeIf { it > 0 } ?: clockMs, clockMs)
-        }
-        speechFrom = 0
-    }
-
     private companion object {
         const val RATE = 16_000
-        const val RESTARTS = 5
-        const val RESTART_WINDOW_MS = 5_000L
         const val PRE_ROLL_MS = 500L
         const val MAX_UTTERANCE_MS = 15_000L
         const val MAX_RECORDED_SAMPLES = 30 * RATE
         const val SILENCE_FLOOR = 150
-        val END = ShortArray(0)
-        /** Languages the on-device recogniser turned out not to hold, for the life of the process. */
-        val notOnDevice: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     }
 }
 

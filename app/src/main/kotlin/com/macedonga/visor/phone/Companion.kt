@@ -11,16 +11,20 @@ import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.annotation.RequiresApi
+import com.macedonga.visor.connection.controllerAddress
+import com.macedonga.visor.connection.matchesController
 import com.macedonga.visor.log.EventLog
 
 /**
  * The glasses as Visor's companion device, as the Meta app holds them: Android lets a companion app open other apps
  * from the background, so directions and music open at once instead of waiting in a notification.
  */
-fun companionAssociated(context: Context): Boolean = runCatching {
+fun companionAssociated(context: Context, address: String? = null): Boolean = runCatching {
     val cdm = context.getSystemService(CompanionDeviceManager::class.java) ?: return false
     @Suppress("DEPRECATION")
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) cdm.myAssociations.isNotEmpty() else cdm.associations.isNotEmpty()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+        cdm.myAssociations.any { address == null || it.deviceMacAddress?.toString().equals(address, true) }
+    else cdm.associations.any { address == null || it.equals(address, true) }
 }.getOrDefault(false)
 
 /** Android lets Visor open another app while one of its activities is in front, or as the glasses' companion. */
@@ -30,7 +34,7 @@ fun mayOpenApps(context: Context): Boolean = ActivityManager.RunningAppProcessIn
 
 /** Asks once per pair, the first time Visor is in front with it connected; Phone access asks again at any time. */
 fun askCompanionOnce(context: Context, address: String, ask: (IntentSender) -> Unit) {
-    if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP) || companionAssociated(context)) return
+    if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP) || companionAssociated(context, address)) return
     val prefs = context.getSharedPreferences("companion", Context.MODE_PRIVATE)
     val asked = prefs.getStringSet(ASKED, emptySet()).orEmpty()
     if (address.uppercase() in asked) return
@@ -38,15 +42,20 @@ fun askCompanionOnce(context: Context, address: String, ask: (IntentSender) -> U
     associateCompanion(context, address, ask) {}
 }
 
-/**
- * Asks Android to make the glasses at [address] Visor's companion device, or whichever device the person picks when the
- * address is not known. Android's own dialog comes through [ask].
- */
+/** Always constrain Android's chooser to the identity imported for the glasses. No generic picker. */
 fun associateCompanion(context: Context, address: String?, ask: (IntentSender) -> Unit, failed: () -> Unit) {
     val cdm = context.getSystemService(CompanionDeviceManager::class.java) ?: return failed()
+    if (address == null || !controllerAddress(address)) return failed()
+    // API 31/32 have no association ids. Clear the old observation before re-pairing the same MAC,
+    // even when there was no onResume between removal and opening Android's association dialog.
+    if (Build.VERSION.SDK_INT < 33 && !companionAssociated(context, address)) {
+        val prefs = context.getSharedPreferences("companion", Context.MODE_PRIVATE)
+        val old = prefs.getStringSet(OBSERVED, emptySet()).orEmpty()
+        prefs.edit().putStringSet(OBSERVED, old - "mac:${address.uppercase()}").apply()
+    }
     val request = AssociationRequest.Builder()
-        .apply { if (address != null) addDeviceFilter(BluetoothDeviceFilter.Builder().setAddress(address).build()) }
-        .setSingleDevice(address != null)
+        .addDeviceFilter(BluetoothDeviceFilter.Builder().setAddress(address.uppercase()).build())
+        .setSingleDevice(true)
         .build()
     val callback = object : CompanionDeviceManager.Callback() {
         // Before Android 13.
@@ -58,8 +67,10 @@ fun associateCompanion(context: Context, address: String?, ask: (IntentSender) -
         override fun onFailure(error: CharSequence?) = failed()
     }
     @Suppress("DEPRECATION")
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) cdm.associate(request, context.mainExecutor, callback)
-    else cdm.associate(request, callback, null)
+    runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) cdm.associate(request, context.mainExecutor, callback)
+        else cdm.associate(request, callback, null)
+    }.onFailure { failed() }
 }
 
 /**
@@ -67,29 +78,48 @@ fun associateCompanion(context: Context, address: String?, ask: (IntentSender) -
  * association. Android keeps observing across restarts, and on some phones each repeat leaves one more Bluetooth scanner
  * running, until no app on the phone can scan at all.
  */
-fun observeCompanions(context: Context, log: EventLog) {
+@Synchronized
+fun observeCompanions(context: Context, log: EventLog, glasses: String) {
+    if (!controllerAddress(glasses)) return
     val cdm = context.getSystemService(CompanionDeviceManager::class.java) ?: return
     val prefs = context.getSharedPreferences("companion", Context.MODE_PRIVATE)
     val before = prefs.getStringSet(OBSERVED, emptySet()).orEmpty()
-    val observed = mutableSetOf<String>()
     runCatching {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-            for (association in cdm.myAssociations) {
+        val observed = mutableSetOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // An Android association can be deleted and created again for the same glasses.
+            // Keying by id (even on 33–35, which observe by MAC) keeps the new one eligible.
+            val all = cdm.myAssociations
+            for (association in all) {
+                val address = association.deviceMacAddress?.toString() ?: continue
                 val key = "id:${association.id}"
-                if (key !in before) cdm.startObservingDevicePresence(ObservingDevicePresenceRequest.Builder().setAssociationId(association.id).build())
-                observed += key
+                if (key in before) {
+                    observed += key
+                } else if (matchesController(glasses, address)) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                        cdm.startObservingDevicePresence(ObservingDevicePresenceRequest.Builder()
+                            .setAssociationId(association.id).build())
+                    } else {
+                        @Suppress("DEPRECATION")
+                        cdm.startObservingDevicePresence(address)
+                    }
+                    observed += key
+                }
             }
         } else {
             @Suppress("DEPRECATION")
             for (address in cdm.associations) {
                 val key = "mac:${address.uppercase()}"
-                if (key !in before) cdm.startObservingDevicePresence(address)
-                observed += key
+                if (key in before) {
+                    observed += key
+                } else if (matchesController(glasses, address)) {
+                    cdm.startObservingDevicePresence(address)
+                    observed += key
+                }
             }
         }
+        if (observed != before) prefs.edit().putStringSet(OBSERVED, observed).apply()
     }.onFailure { log.add("Companion presence not observed: ${it.message}") }
-    // Associations that are gone drop out, so one made again is observed again.
-    prefs.edit().putStringSet(OBSERVED, observed).apply()
 }
 
 /** Visor's association with the device at [address], by its id, or null. */

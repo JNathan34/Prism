@@ -27,7 +27,7 @@ private val voiceTransport = VoiceTransport { url, headers, body, read ->
 val Provider.acceptsGlassesQuestion: Boolean
     get() = this == Provider.CHATGPT || this == Provider.GEMINI
 
-/** Short phone and Bluetooth turns. A single approved glasses photo is isolated from the conversation. */
+/** Short spoken turns on the frames. A single approved glasses photo is isolated from the conversation. */
 class QuickVoice(
     private val store: AssistantConfigStore, private val plan: VoicePlan?,
     private val transport: VoiceTransport = voiceTransport,
@@ -35,6 +35,10 @@ class QuickVoice(
     suspend fun answer(
         question: String, history: List<Exchange>, onText: (String) -> Unit,
     ): String = ask(question, history, null, null, onText)
+
+    internal suspend fun direct(
+        question: String, history: List<Exchange>, permitted: () -> Boolean, onText: (String) -> Unit,
+    ): String = ask(question, history, null, permitted, onText)
 
     suspend fun describe(
         question: String, jpeg: ByteArray, permitted: () -> Boolean, onText: (String) -> Unit,
@@ -50,6 +54,7 @@ class QuickVoice(
         fun checkTurn() {
             if (!store.allows(c.service)) throw NotAllowed(c.service)
             check(store.config.value == c) { "Assistant settings changed." }
+            if (photo == null && permitted != null) check(permitted()) { "The glasses closed this question." }
             if (photo != null) check(c.vision && c.provider.acceptsGlassesQuestion && permitted?.invoke() == true) {
                 "The glasses no longer have permission to share a photo."
             }
@@ -84,7 +89,7 @@ class QuickVoice(
         val job = currentCoroutineContext()
         fun append(part: String) {
             job.ensureActive()
-            if (photo != null) checkTurn()
+            if (permitted != null) checkTurn()
             if (part.isBlank() && full.isEmpty()) return
             check(full.length + part.length <= 24000) { "Voice response too long." }
             full.append(part)
@@ -117,14 +122,15 @@ class QuickVoice(
                 transport.post(base + path, headers, payload) { status, next ->
                     if (status !in 200..299) {
                         // Gemini can report an invalid key as a 400. Never expose server text in a spoken error.
-                        val reason = if (c.provider == Provider.GEMINI && status == 400) buildString {
+                        val reason = if (status in 400..499) buildString {
                             for (i in 1..8) {
                                 val part = next() ?: break
                                 this.append(part.take(1024))
                                 if (length >= 2048 || "message" in part) break
                             }
                         } else ""
-                        throw ModelRefused(status, "Voice request declined", refusalOf(status, reason))
+                        throw ModelRefused(status, "Voice request declined",
+                            refusalOf(status, reason) ?: if (status == 404) Refusal.MODEL else null)
                     }
                     while (true) {
                         job.ensureActive()

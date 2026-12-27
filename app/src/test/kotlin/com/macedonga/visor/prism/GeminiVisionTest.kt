@@ -153,7 +153,5 @@ class GeminiVisionTest {
         val failure = runCatching { voice.describe(question, jpeg, { true }) { fail() } }.exceptionOrNull()
         assertEquals(Refusal.KEY, (failure as ModelRefused).why)
         assertFalse("Secret fixture" in failure.toString())
-        assertEquals("Check your Gemini key in Prism.", spokenFailure(failure, Provider.GEMINI, true))
-        assertTrue("Gemini" in spokenFailure(Exception(), Provider.GEMINI, true))
     }
 }

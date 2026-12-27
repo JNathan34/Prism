@@ -1,9 +1,6 @@
 package com.macedonga.visor.core.assistant
 
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Bundle
@@ -19,7 +16,6 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -222,31 +218,6 @@ class Voice(private val context: Context) : SpeechOut {
             codec.release()
         }
         return packets
-    }
-}
-
-/** Says [line] in the cloud voice on this phone's speaker: no model and no glasses. */
-suspend fun previewSpeech(config: AssistantConfig, line: String) = playAloud(cloudSpeech(config, line))
-
-/** [pcm] on this phone's own speaker, until it has played. */
-suspend fun playAloud(pcm: SpeechPcm) {
-    check(pcm.samples.isNotEmpty()) { "the speech is empty" }
-    val track = AudioTrack.Builder()
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-        .setAudioFormat(
-            AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(pcm.rate)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
-        )
-        .setTransferMode(AudioTrack.MODE_STATIC)
-        .setBufferSizeInBytes(pcm.samples.size * 2)
-        .build()
-    try {
-        track.write(pcm.samples, 0, pcm.samples.size)
-        track.play()
-        delay(pcm.samples.size * 1000L / pcm.rate + 300)
-    } finally {
-        runCatching { track.stop() }
-        track.release()
     }
 }
 

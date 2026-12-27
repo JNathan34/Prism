@@ -39,7 +39,8 @@ import com.macedonga.visor.core.assistant.SVC_GLASSES_PHOTO
 import com.macedonga.visor.core.assistant.SVC_HEARING
 import com.macedonga.visor.core.assistant.SVC_TAR
 import com.macedonga.visor.core.assistant.Timers
-import com.macedonga.visor.core.assistant.Voice
+import com.macedonga.visor.prism.FrameEnglish
+import com.macedonga.visor.prism.FrameVoice
 import com.macedonga.visor.core.assistant.mcp.McpHub
 import com.macedonga.visor.core.assistant.mcp.McpStore
 import com.macedonga.visor.core.connection.Captions
@@ -285,7 +286,7 @@ object ConnectionModule {
         commands: com.macedonga.visor.prism.GlassesCommands,
         computers: dagger.Lazy<DesktopDoor>,
     ): Assistant = Assistant(
-        context, connection, Voice(context),
+        context, connection, FrameVoice(context, config), FrameEnglish(context.assets),
         Brain(config, diary, hub, phone, kitTools, chatGpt, line) { computers.get().note(kitTools.computers()) }, config, airship, diary,
         liveSession = live.wifiSession,
         liveFrame = live::frameNow,

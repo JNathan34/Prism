@@ -35,7 +35,6 @@ import com.macedonga.visor.display.PrompterRoute
 import com.macedonga.visor.features.ConversationFocusRoute
 import com.macedonga.visor.features.HearingCorrectionRoute
 import com.macedonga.visor.features.HearingTestRoute
-import com.macedonga.visor.gallery.GalleryRoute
 import com.macedonga.visor.home.HomeReturn
 import com.macedonga.visor.home.HomeRoute
 import com.macedonga.visor.language.LanguageRoute
@@ -47,7 +46,6 @@ import com.macedonga.visor.media.LiveSettingsRoute
 import com.macedonga.visor.media.MirrorScreen
 import com.macedonga.visor.metaai.LiveSessionScreen
 import com.macedonga.visor.metaai.MemoriesScreen
-import com.macedonga.visor.metaai.MetaAiScreen
 import com.macedonga.visor.settings.AboutScreen
 import com.macedonga.visor.settings.AccountsScreen
 import com.macedonga.visor.settings.AdvancedScreen
@@ -64,7 +62,6 @@ import com.macedonga.visor.settings.NotifyAppsScreen
 import com.macedonga.visor.settings.SettingsGroupScreen
 import com.macedonga.visor.settings.SettingsScreen
 import com.macedonga.visor.settings.TopicScreen
-import com.macedonga.visor.settings.WakeWordScreen
 import com.macedonga.visor.settings.WifiNetworksScreen
 import com.macedonga.visor.setup.OnboardingRoute
 import com.macedonga.visor.stage.LocalStage
@@ -82,25 +79,23 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
     val context = LocalContext.current
     val backStack = rememberNavBackStack(PrismKey)
     val permissions = remember { PermissionRequests() }
-    androidx.lifecycle.compose.LifecycleResumeEffect(prism) {
-        prism.talk.restoreWhenVisible()
-        onPauseOrDispose { }
-    }
     val stage = rememberStageHolder(false)
     val homeReturn = remember { HomeReturn() }
     fun hasStage(key: NavKey?) = key == HomeKey || key == SettingsKey || key == LiveKey ||
-        key == HearingTestKey || key == WakeWordKey || key is OnboardingKey
+        key == HearingTestKey || key is OnboardingKey
     val open: (NavKey) -> Unit = { key ->
         val next = when {
-            prism.mode.route.value == Route.PHONE_GEMINI &&
-                (key == VoiceKey || key == HandsFreeKey || key == AccountKey || key == MetaAiKey ||
-                    key == WakeKey || key == SoundKey) -> GeminiKey
+            key == HandsFreeKey || key == VoiceKey -> VoiceHubKey
+            key == BluetoothKey || key == ControllerKey -> DevicesKey
+            key == LibraryKey -> MediaKey
+            key == GeminiKey -> ProvidersKey
+            key == WakeWordKey -> WakeKey
             key == LiveKey && !context.directGlasses() -> DevicesKey
             key is OnboardingKey && !canEnroll -> TransferKey
             key is OnboardingKey && !context.directGlasses() -> DevicesKey
             else -> key
         }
-        if ((next == PhoneAccessKey || next == PrismKey || next == ProvidersKey || next == GeminiKey) && next in backStack) {
+        if ((next == PhoneAccessKey || next == PrismKey || next == ProvidersKey || next == VoiceHubKey || next == DevicesKey) && next in backStack) {
             while (backStack.size > 1 && backStack.lastOrNull() != next) {
                 if (backStack.removeLastOrNull() == AccountKey) prism.accountClosed()
             }
@@ -110,8 +105,10 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
     LaunchedEffect(Unit) {
         opens.collect { place ->
             val key: NavKey = when (place) {
-                "prism_talk" -> VoiceKey
-                MainActivity.OPEN_GALLERY -> if (context.directGlasses()) MediaKey else LibraryKey
+                "prism_talk" -> VoiceHubKey
+                MainActivity.OPEN_HOME -> PrismKey
+                MainActivity.OPEN_GLASSES -> DevicesKey
+                MainActivity.OPEN_GALLERY -> MediaKey
                 MainActivity.OPEN_META_AI -> MetaAiKey
                 MainActivity.OPEN_ACCOUNTS -> AccountsKey
                 MainActivity.OPEN_LIVE -> LiveKey
@@ -130,7 +127,7 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
             val leaving = backStack.removeLastOrNull()
             if (leaving == AccountKey) prism.accountClosed()
             if (leaving is OnboardingKey && prism.pairs.stored.value.isNullOrEmpty()) {
-                prism.mode.switch(Route.COMPANION)
+                prism.mode.switch(Route.IDLE)
             }
         }
     }
@@ -163,22 +160,24 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
                 entryProvider = entryProvider {
                     entry<PrismKey> { PrismRoute(prism, open) }
                     entry<DevicesKey> { DevicesPage(prism, open, back) }
-                    entry<BluetoothKey> { BluetoothPage(prism, open, back) }
-                    entry<GeminiKey> { GeminiPage(prism, open, back) }
+                    entry<BluetoothKey> { DevicesPage(prism, open, back) }
+                    entry<VoiceHubKey> { VoiceHub(prism, open, back) }
+                    entry<NoticeKey> { NoticePage(prism, open, back) }
+                    entry<GeminiKey> { ProvidersPage(prism, open, back) }
                     entry<VisionKey> { VisionPage(prism, open, back) }
                     entry<WakeKey> { WakePage(prism, open, back) }
-                    entry<HandsFreeKey> { HandsFreePage(prism, open, back) }
-                    entry<TransferKey> { TransferPage(prism, back) }
+                    entry<HandsFreeKey> { VoiceHub(prism, open, back) }
+                    entry<TransferKey> { TransferPage(prism, back) { open(PhoneAccessKey) } }
                     entry<ProvidersKey> { ProvidersPage(prism, open, back) }
                     entry<AccountKey> { AccountPage(prism, open, back) }
-                    entry<VoiceKey> { VoicePage(prism, open, back) }
+                    entry<VoiceKey> { VoiceHub(prism, open, back) }
                     entry<MessagesKey> { MessagesPage(prism, open, back) }
                     entry<MoreKey> { MorePage(prism, open, back) }
-                    entry<ControllerKey> { ControllerPage(prism, open, back) }
+                    entry<ControllerKey> { DevicesPage(prism, open, back) }
                     entry<OptionsKey> { OptionsPage(prism, open, back) }
                     entry<CreditsKey> { CreditsPage(open, back) }
                     entry<NoticesKey> { NoticesPage(back) }
-                    entry<LibraryKey> { LibraryPage(open, back) }
+                    entry<LibraryKey> { PrismGallery(back, { open(DevicesKey) }) }
                     entry<HomeKey> {
                         HomeRoute(
                             returning = homeReturn,
@@ -223,7 +222,7 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
                     entry<LoginKey> { NativeLoginPage(onDone = back) }
                     entry<EventLogKey> { EventLogScreen() }
                     entry<RequestLogKey> { RequestLogScreen() }
-                    entry<MediaKey> { GalleryRoute() }
+                    entry<MediaKey> { PrismGallery(back, { open(DevicesKey) }) }
                     entry<SettingsKey>(metadata = crossFade(SETTINGS_FADE_MS)) { SettingsScreen(open) }
                     entry<TopicKey> { TopicScreen(it.name, open) }
                     entry<AdvancedKey> { AdvancedScreen(open) }
@@ -255,8 +254,9 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
                     entry<WifiNetworksKey> { WifiNetworksScreen() }
                     entry<AccountsKey> { AccountsScreen() }
                     entry<MetaAiKey> {
-                        MetaAiScreen(
-                            onSettings = { backStack.add(AssistantSettingsKey) },
+                        PrismChats(
+                            back = back,
+                            onSettings = { open(VoiceHubKey) },
                             onMemories = { backStack.add(MemoriesKey) },
                             onSession = { backStack.add(LiveSessionKey(it)) },
                         )
@@ -280,7 +280,7 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
                     entry<ConversationFocusKey> { ConversationFocusRoute() }
                     entry<HearingCorrectionKey> { HearingCorrectionRoute(open) }
                     entry<HearingTestKey> { HearingTestRoute() }
-                    entry<WakeWordKey> { WakeWordScreen() }
+                    entry<WakeWordKey> { WakePage(prism, open, back) }
                     entry<AssistantSettingsKey> { AssistantSettingsScreen(open) }
                     entry<IntegrationsKey> { IntegrationsScreen(open) }
                     entry<IntegrationKey> { key ->

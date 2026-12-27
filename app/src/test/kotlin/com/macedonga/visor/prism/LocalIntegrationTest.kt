@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.macedonga.visor.prism
+import com.macedonga.visor.core.assistant.Refusal
+import com.macedonga.visor.core.assistant.ModelsError
+import com.macedonga.visor.core.assistant.ModelInfo
+import com.macedonga.visor.settings.Need
 
 import android.app.Application
 import android.content.Context
@@ -48,31 +52,6 @@ class LocalIntegrationTest {
     private fun prefs(s: String) = app.getSharedPreferences(s, Context.MODE_PRIVATE)
     private fun outbox() = WhatsAppOutbox(app, ContactFinder(app), PersonalLink(app))
 
-    @Test fun rememberingAndForgettingNeverRedirectAQuickStart() {
-        val tile = prefs("quick_talk")
-        val saved = HeadsetPreference(app)
-        assertFalse(saved.save("02:00:00:00:00:00", "Redacted"))
-        assertNull(saved.target.value)
-        assertTrue(saved.save("aa:bb:cc:dd:ee:01", "Wayfarer"))
-        assertEquals(SavedHeadset("AA:BB:CC:DD:EE:01", "Wayfarer"), HeadsetPreference(app).target.value)
-        tile.edit().putString("headset", saved.target.value!!.address).putString("wake", "HOUR").commit()
-        saved.save("AA:BB:CC:DD:EE:02", "New Wayfarer")
-        assertTrue(tile.all.isEmpty())
-        saved.forget()
-        assertNull(HeadsetPreference(app).target.value)
-    }
-
-    @Test fun handsFreeRejectsLiveAudioPhoneFallbackAndMissingPermissions() {
-        val talk = TalkController(app)
-        talk.start(AudioChoice(0, "Phone", false), false, WakeDuration.HOUR)
-        assertFalse(talk.state.value.active)
-        val selected = AudioChoice(7, "Wayfarer", true, "AA:BB:CC:00:11:22")
-        talk.start(selected, true, WakeDuration.HOUR)
-        assertNull(talk.requested)
-        talk.start(selected, false, WakeDuration.HOUR)
-        assertFalse(talk.state.value.active)
-    }
-
     @Test fun oneFollowUpIsScopedToThePendingVoiceAction() = runBlocking {
         val box = outbox()
         val phone = FakeNotifications()
@@ -88,6 +67,20 @@ class LocalIntegrationTest {
         assertFalse(box.awaitingSpeech(Origin.TALK))
         box.voice(Origin.TALK, "Send it")
         assertTrue(phone.deliveries.isEmpty())
+    }
+
+    @Test fun oneAssistantForEveryWakeSurvivesRestartWithoutDeletingTheAlternateConnection() {
+        val book = prefs("phrase-route")
+        val store = AssistantConfigStore(book)
+        store.update { it.copy(provider = Provider.GEMINI, phraseBaseUrl = "https://example.invalid/v1",
+            phraseApiKey = "example", phraseModel = "other") }
+        assertEquals("other", store.config.value.phraseConfig?.answerModel)
+        store.update { it.copy(usePhraseServer = false) }
+        val reloaded = AssistantConfigStore(book)
+        assertEquals(Provider.GEMINI, reloaded.config.value.provider)
+        assertNull(reloaded.config.value.phraseConfig)
+        reloaded.update { it.copy(usePhraseServer = true) }
+        assertEquals("other", reloaded.config.value.phraseConfig?.answerModel)
     }
 
     @Test fun spokenChangesRequireAConfiguredApprovedAssistantAndAnUnexpiredConfirmation() {
@@ -156,13 +149,13 @@ class LocalIntegrationTest {
     }
 
     @Test fun voicePermissionsAreMinimalAndAppearanceSurvivesReopen() {
-        val voice = app.voiceRequests().toSet()
+        val voice = app.voiceRequests(listOf(Need.NEARBY, Need.NOTIFY)).toSet()
         assertEquals(setOf(android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_SCAN,
-            android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.POST_NOTIFICATIONS), voice)
+            android.Manifest.permission.POST_NOTIFICATIONS), voice)
         assertFalse(android.Manifest.permission.READ_CONTACTS in voice)
         assertFalse(android.Manifest.permission.CAMERA in voice)
         assertFalse(android.Manifest.permission.READ_SMS in voice)
-        val preferences = Personalisation(Finish.SAGE, "My sunglasses", false,
+        val preferences = Personalisation(Finish.SAGE, "My sunglasses", ThemeMode.DARK,
             listOf(Provider.META, Provider.GROK, Provider.OPENAI, Provider.CLAUDE))
         preferences.update(app)
         assertEquals(preferences, Personalisation.read(app))
@@ -233,7 +226,7 @@ class LocalIntegrationTest {
     }
 
     @Test fun noControllerByDefaultOrInvalidPreference() {
-        assertEquals(Route.META, savedRoute(app))
+        assertEquals(Route.IDLE, savedRoute(app))
         assertFalse(app.directGlasses())
         for (route in Route.entries) {
             prefs("prism_routing").edit().putString("route", route.name).commit()
@@ -459,15 +452,49 @@ class LocalIntegrationTest {
                     writer.flush()
                 }
             }
-            val buffer = VoiceBuffer()
+            val deltas = mutableListOf<String>()
             val result = withTimeout(10000) {
                 QuickVoice(store, ChatGptPlan(prefs("plan"), store)).answer("Quick?", List(9) { Exchange("Q$it", "A$it") }) {
-                    if (buffer.feed(it).firstOrNull() == "Already speaking.") received.countDown()
+                    deltas += it
+                    if (it.trim() == "Already speaking.") received.countDown()
                 }
             }
             endpoint.await()
             assertEquals("Already speaking. Done.", result)
-            assertEquals(listOf("Done."), buffer.feed("", end = true))
+            assertEquals(listOf("Already speaking. ", "Done."), deltas)
         }
+    }
+
+
+    @Test fun connectionCheckNeedsConsentAndCannotLeakProviderDetails() = runBlocking {
+        val store = AssistantConfigStore(prefs("check"))
+        store.useAssistant(Provider.GEMINI)
+        store.update { it.copy(apiKey = "fixture", model = "gemini-model") }
+        val config = store.config.value
+        assertNull(checkAccount(store, config) { error("No consent") })
+        store.answer(config.service, true)
+        val accepted = checkAccount(store, config) {
+            assertEquals(Provider.GEMINI, it.provider)
+            listOf(ModelInfo("models/gemini-model", "Test", 0))
+        }
+        assertEquals(true, accepted?.ok)
+        val refused = checkAccount(store, config) { throw ModelsError(false, "secret fixture", Refusal.KEY) }
+        assertEquals(false, refused?.ok)
+        assertTrue("key" in requireNotNull(refused).message)
+        assertFalse("secret" in refused.message)
+        val stale = checkAccount(store, config) {
+            store.answer(config.service, false)
+            listOf(ModelInfo("gemini-model", "Test", 0))
+        }
+        assertNull(stale)
+    }
+
+    @Test fun defaultHandoffDoesNotOpenKeystoreForAnEmptyProvider() {
+        var reads = 0
+        val vault = ProtectedPreferences(prefs("fresh"), "assistant") { reads++; error("not unlocked") }
+        val store = AssistantConfigStore(vault)
+        store.useAssistant(Provider.GEMINI)
+        assertEquals(Provider.GEMINI, store.config.value.provider)
+        assertEquals(0, reads)
     }
 }

@@ -27,6 +27,9 @@ interface HeldEars {
 
 /** What the assistant's pages ask of the phone they run on, beyond the assistant itself. */
 interface AssistantPhone {
+    /** A glasses-only build does not offer or request a handset microphone. */
+    val supportsPhoneMic: Boolean get() = true
+
     /** Opens [url] in a browser over the app, for a sign-in or a provider's page. */
     fun browse(url: String)
     fun copy(text: String, label: String = "")

@@ -19,8 +19,8 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** The wake-word session and phone audio are independent. Never acquire the former on first launch. */
-enum class Route { META, COMPANION, DIRECT, PHONE_GEMINI }
+/** IDLE keeps the saved pairing intact and stops Prism's controller. Only DIRECT accepts turns. */
+enum class Route { IDLE, DIRECT }
 
 val Provider.label: String get() = when (this) {
     Provider.OPENAI_COMPATIBLE -> "Custom server"
@@ -37,7 +37,20 @@ private const val KEY = "route"
 
 fun savedRoute(context: Context): Route {
     val name = context.getSharedPreferences(BOOK, Context.MODE_PRIVATE).getString(KEY, null)
-    return Route.entries.firstOrNull { it.name == name } ?: Route.META
+    return if (name == Route.DIRECT.name) Route.DIRECT else Route.IDLE
+}
+
+/** A 0.6 media preference, even one with a matching name, is never an authenticated glasses identity. */
+internal fun Context.retirePhoneListener() {
+    val routing = getSharedPreferences(BOOK, Context.MODE_PRIVATE)
+    if (routing.getBoolean("frames_only", false)) return
+    getSharedPreferences("prism_headset", Context.MODE_PRIVATE).edit().clear().apply()
+    getSystemService(android.app.NotificationManager::class.java)?.let {
+        it.cancel(42)
+        it.cancel(43)
+    }
+    routing.edit().putBoolean("prefer_gemini", routing.getString(KEY, "") == "PHONE_GEMINI")
+        .putString(KEY, savedRoute(this).name).putBoolean("frames_only", true).apply()
 }
 
 fun Context.directGlasses() = savedRoute(this) == Route.DIRECT
@@ -55,20 +68,33 @@ class PrismMode @Inject constructor(
     private val current = MutableStateFlow(savedRoute(context))
     val route = current.asStateFlow()
 
+    init {
+        val prefs = context.getSharedPreferences(BOOK, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("native_voice", false)) {
+            val was = store.config.value
+            if (prefs.getBoolean("prefer_gemini", false) || (!was.hasModel && was.provider == Provider.CHATGPT)) {
+                store.switchProvider(Provider.GEMINI)
+            }
+            // Preserve intentionally chosen controller voices on upgrade. The previous portable
+            // voices were selected for a different phone mode, and are now used on the frames.
+            if (current.value != Route.DIRECT && was.tts == com.macedonga.visor.core.assistant.TtsPath.GLASSES) {
+                store.update { it.copy(tts = com.macedonga.visor.core.assistant.TtsPath.PHONE, alwaysPhoto = false) }
+            }
+            prefs.edit().putBoolean("native_voice", true).apply()
+        }
+    }
+
     fun selectProvider(provider: Provider) {
-        if (current.value == Route.META || current.value == Route.PHONE_GEMINI) remember(Route.COMPANION)
         store.useAssistant(provider)
     }
 
-    /** Changes require a tap. The persisted policy also covers sticky service and companion restarts. */
     fun switch(to: Route): Boolean {
         if (to == Route.DIRECT) {
-            if (!store.config.value.enabled) store.update { it.copy(enabled = true) }
             remember(to)
             return true
         }
         if (current.value == Route.DIRECT && (live.usingWifi || media.importing.value)) {
-            Toast.makeText(context, "Stop Live or finish importing before switching.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Finish the import or end Live before disconnecting.", Toast.LENGTH_LONG).show()
             return false
         }
         remember(to)
@@ -79,8 +105,6 @@ class PrismMode @Inject constructor(
     }
 
     private fun remember(next: Route) {
-        if (next != current.value) PhotoShare.clear()
-        if (next != Route.COMPANION) AutoListen(context).clear()
         context.getSharedPreferences(BOOK, Context.MODE_PRIVATE).edit().putString(KEY, next.name).apply()
         current.value = next
     }

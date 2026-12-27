@@ -63,6 +63,8 @@ class BluetoothFlowTest {
         val callback = scanner.scanCallbacks.single()
         callback.onScanResult(1, packet("22", "Another device", 12, 1))
         callback.onScanResult(1, packet("23", "Meta Band 1234", 0x01ab, 1537))
+        callback.onScanResult(1, packet("27", "Oculus Nova Pro Wireless", 0x01ab, 1024))
+        callback.onScanResult(1, packet("28", "Meta Quest 3", 0x01ab, 1024))
         callback.onScanResult(1, packet("24", "Ray-Ban Meta 1234", 0x01ab, 1024))
         val match = result.await().single()
         assertEquals("AA:BB:CC:00:11:24", match.address)
@@ -74,12 +76,14 @@ class BluetoothFlowTest {
     @Test fun anExistingAndroidBondIsReusedWithoutControllerCredentials() = runBlocking {
         val glasses = device("21", "Ray-Ban Meta 1234")
         shadowOf(glasses).setBondState(BluetoothDevice.BOND_BONDED)
-        shadowOf(adapter).setBondedDevices(setOf(glasses, device("22", "Headphones"), device("23", "Meta Band 1234")))
+        shadowOf(adapter).setBondedDevices(setOf(glasses, device("22", "Headphones"), device("23", "Meta Band 1234"),
+            device("25", "Meta Quest 3"), device("26", "Metallica BT"), device("27", "Oculus Nova Pro Wireless"),
+            device("28", "Ray-Ban headset")))
         val known = nearby.bonded().single()
         assertEquals(glasses.address, known.address)
         assertTrue(known.bonded)
         assertEquals(glasses.address, withTimeout(1500) { nearby.bond(known.address) })
-        assertEquals(Route.META, savedRoute(app))
+        assertEquals(Route.IDLE, savedRoute(app))
     }
 
     @Test fun lostBluetoothIsHandledBeforeCreatingABond() = runBlocking {
@@ -103,7 +107,7 @@ class BluetoothFlowTest {
         assertEquals(glasses.address, result.await())
         assertTrue(shadowOf(link).isClosed)
         assertEquals(BluetoothDevice.BOND_BONDED, glasses.bondState)
-        assertEquals(Route.META, savedRoute(app))
+        assertEquals(Route.IDLE, savedRoute(app))
     }
 
     @Test fun decliningAndroidPairingAndLeavingMidScanBothReleaseGatt() = runBlocking {

@@ -6,10 +6,6 @@ sherpa-onnx 2.0.4 by the sherpa-onnx authors
 Android inference engine and JNI bindings, Apache License 2.0
 https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.4
 
-Zipformer GigaSpeech 3.3M keyword spotting model, 2024-01-01
-pkufool and contributors, Apache License 2.0
-https://www.modelscope.cn/models/pkufool/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
-
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/

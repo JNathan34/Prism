@@ -12,6 +12,9 @@ import com.macedonga.visor.settings.WakeWordModel.Companion.validPhrase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,24 +45,22 @@ class WakeWordEnrolment(
 
     private val clips = mutableListOf<ByteArray>()
     private var session: String? = null
-    private var starting: Job? = null
+    private val owner = settings.state.value.pair
+    private fun samePair() = settings.state.value.pair == owner
+    private var operation: Job? = null
 
-    init {
-        // A success that comes after the wait gave up still counts, here and on the screen.
-        scope.launch {
-            assistant.wakeWord.results.collect { r ->
-                if (!r.success) return@collect
-                val name = r.wakeword.ifEmpty { _phrase.value }
-                // The Meta AI row's own model has no phrase of its own.
-                if (name.isBlank()) return@collect
-                keep(name)
-                if (_step.value is WakeStep.Failed || _step.value is WakeStep.Enrolling) _step.value = WakeStep.Enrolled(name)
-            }
-        }
+    private fun wipe() {
+        clips.forEach { it.fill(0) }
+        clips.clear()
     }
 
     private fun keep(name: String) {
+        if (!samePair()) return
         prefs.edit().putString(WAKE_WORD_ENROLLED, name).apply()
+        owner?.let(assistant::clearWakeReport)
+        // Some firmware saves a model without activating it. Only enable a confirmed new phrase.
+        if (settings.value(CWW_KEY) != "true") settings.write(CWW_KEY, "true")
+        settings.read()
         assistant.customWakePhrase = name
         _enrolled.value = name
     }
@@ -69,22 +70,28 @@ class WakeWordEnrolment(
     }
 
     override fun enter() {
-        clips.clear()
+        leave()
         _step.value = WakeStep.Phrase
         // A session left open (the app killed, a reinstall) keeps the glasses from waking on "Hey Meta".
         (prefs.getStringSet(OPEN, null).orEmpty() - setOfNotNull(session)).forEach(::close)
     }
 
     override fun leave() {
-        val open = session ?: return
+        val work = operation
+        operation = null
+        work?.cancel()
+        val id = session
         session = null
-        close(open)
+        wipe()
+        if (id != null) close(id, work)
     }
 
-    // Not on the page's scope: leaving ends it, and the close must still go out. One that did not stays listed.
-    private fun close(id: String) {
+    // A final capture-stop must reach these glasses before the session-end. A disconnected
+    // session stays in this pair's private preferences for recovery on the next visit.
+    private fun close(id: String, after: Job? = null) {
         lasting.launch {
-            if (assistant.wakeWord.end(id)) mark(id, open = false)
+            after?.join()
+            if (samePair() && assistant.wakeWord.end(id)) mark(id, open = false)
         }
     }
 
@@ -99,25 +106,42 @@ class WakeWordEnrolment(
 
     override fun begin() {
         val text = _phrase.value
-        if (!validPhrase(text) || starting?.isActive == true) return
-        clips.clear()
+        if (!validPhrase(text) || operation?.isActive == true) return
         leave()
-        starting = scope.launch {
-            session = assistant.wakeWord.begin(text)?.also { mark(it, open = true) } ?: run {
+        operation = scope.launch {
+            if (!samePair()) {
                 _step.value = WakeStep.Failed(null, Res.string.ww_no_link)
                 return@launch
             }
-            _step.value = WakeStep.Take(0)
+            // An open sent immediately before Back still needs to be paired with a close.
+            withContext(NonCancellable) {
+                val id = assistant.wakeWord.begin(text)
+                if (id != null) mark(id, open = true)
+                if (!this@launch.isActive || !samePair()) {
+                    if (id != null) close(id)
+                } else if (id == null) {
+                    _step.value = WakeStep.Failed(null, Res.string.ww_no_link)
+                } else {
+                    session = id
+                    _step.value = WakeStep.Take(0)
+                }
+            }
         }
     }
 
     override fun record() {
         val take = _step.value as? WakeStep.Take ?: return
-        if (take.recording) return
+        val id = session ?: return
+        if (take.recording || !samePair()) return
         _step.value = take.copy(recording = true, missed = false)
-        scope.launch {
+        operation = scope.launch {
             val clip = assistant.wakeWord.record()
+            if (!isActive || !samePair() || id != session) {
+                clip?.fill(0)
+                return@launch
+            }
             if (clip == null || clip.size < MIN_BYTES) {
+                clip?.fill(0)
                 _step.value = take.copy(recording = false, missed = true)
                 return@launch
             }
@@ -129,10 +153,14 @@ class WakeWordEnrolment(
     private suspend fun enroll() {
         _step.value = WakeStep.Enrolling
         val text = _phrase.value
+        val id = session ?: return
         val result = assistant.wakeWord.enroll(text, clips.toList())
-        leave()
+        if (id != session || !samePair()) return
+        wipe()
+        session = null
+        close(id)
         if (result?.success == true) {
-            val name = result.wakeword.ifEmpty { text }
+            val name = text
             keep(name)
             _step.value = WakeStep.Enrolled(name)
         } else if (_step.value is WakeStep.Enrolling) {
@@ -142,7 +170,6 @@ class WakeWordEnrolment(
 
     override fun retry() {
         leave()
-        clips.clear()
         _step.value = WakeStep.Phrase
     }
 

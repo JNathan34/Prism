@@ -94,7 +94,7 @@ internal fun pairingFromBackup(stream: InputStream, passphrase: CharArray): Iden
     val serial = item.string("serial")
     val address = item.string("glasses_address").uppercase()
     require(serial.matches(Regex("[A-Za-z0-9_-]{1,64}")))
-    require(address.matches(Regex("([A-F0-9]{2}:){5}[A-F0-9]{2}")))
+    require(com.macedonga.visor.connection.controllerAddress(address))
     val b64 = Base64.getDecoder()
     val deviceKey = item.string("device_public_key").takeIf { it.isNotEmpty() }?.let {
         require(it.length <= 128)

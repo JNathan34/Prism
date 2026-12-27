@@ -14,7 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun TransferPage(view: PrismViewModel, back: () -> Unit) {
+internal fun TransferPage(view: PrismViewModel, back: () -> Unit, savedPair: () -> Unit) {
     PrivateScreen()
     val scope = rememberCoroutineScope()
     val pairs by view.pairs.stored.collectAsStateWithLifecycle()
@@ -42,9 +42,9 @@ internal fun TransferPage(view: PrismViewModel, back: () -> Unit) {
         val bundle = preview
         when {
             saved -> {
-                Detail(Icons.Check, "Pairing saved", "When you’re ready, open Glasses, then Direct control.", Mint)
+                Detail(Icons.Check, "Pairing saved", "Keep Visor closed. Prism can now use your glasses directly.", Mint)
                 Note("Remove the temporary backup from your phone and its recycle bin once you no longer need it. It may contain account keys.")
-                Action("Done", icon = Icons.Glasses, onClick = back)
+                Action("Continue", icon = Icons.Glasses, onClick = savedPair)
             }
             !pairs.isNullOrEmpty() -> {
                 Detail(Icons.Glasses, "Already paired", "A transfer can’t replace an existing pairing. Manage the saved glasses first.")
@@ -53,7 +53,7 @@ internal fun TransferPage(view: PrismViewModel, back: () -> Unit) {
             bundle != null -> {
                 Detail(Icons.Glasses, "Glasses ending in " + bundle.serial.takeLast(4),
                     "Only this pairing will be stored on this phone. Your sign-ins, other pairs and settings stay as they are.")
-                Note("This does not connect to the glasses yet. Before switching, choose an assistant and test it with Talk.")
+                Note("Stop Visor before connecting. Only one app can control the glasses at a time.")
                 Action(if (busy) "Saving…" else "Save pairing", enabled = !busy, icon = Icons.Shield) {
                     busy = true
                     message = ""
@@ -75,12 +75,11 @@ internal fun TransferPage(view: PrismViewModel, back: () -> Unit) {
                 Action("Cancel", enabled = !busy, primary = false, onClick = back)
             }
             else -> {
-                Note("Optional direct control", color = Ice)
-                Note("Have an encrypted Visor backup? You can import an existing controller pairing here. Bluetooth voice needs no backup.")
-                Group {
-                    Detail(Icons.Archive, "Choose your backup", "The backup must include keys and accounts. Have your passphrase ready.")
-                    Rule()
-                    Detail(Icons.Shield, "Review the pairing", "Prism opens the file locally and only keeps the active pairing if you confirm.")
+                if (file == null) {
+                    Note("Choose the encrypted backup you created in Visor with “Include keys and accounts” on.")
+                    Group {
+                        Detail(Icons.Shield, "Only your glasses pairing", "Prism opens the file on your phone. Account keys, sign-ins and other devices stay out.")
+                    }
                 }
                 Action(if (file == null) "Choose encrypted backup" else "Choose a different file",
                     enabled = !busy, icon = Icons.Archive, primary = file == null) {

@@ -43,6 +43,7 @@ interface SpeechIn {
      * are none to this phone. [peak] gets the loudest sample of each piece. Only the wake word's recordings fall back
      * to it, when the glasses' own stream brings next to no audio.
      */
+    val supportsHeadsetTake: Boolean get() = true
     suspend fun headsetTake(address: String?, ms: Long, note: (String) -> Unit, peak: (Int) -> Unit): ByteArray?
 }
 
@@ -94,6 +95,8 @@ interface OpusDecoder {
  * and MediaCodec. An iPhone's takes a synthesiser that writes PCM buffers and an Opus encoder.
  */
 interface SpeechOut {
+    /** Warm the selected voice during a question without synthesising or playing anything. */
+    fun prepareTurn(locale: Locale) {}
     /** [text] said in [locale]. */
     suspend fun speak(text: String, locale: Locale): List<OpusPacket>
 

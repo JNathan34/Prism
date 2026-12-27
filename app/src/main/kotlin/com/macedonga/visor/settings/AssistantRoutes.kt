@@ -13,7 +13,6 @@ import com.macedonga.visor.core.assistant.AssistantConfig
 import com.macedonga.visor.core.assistant.AssistantConfigStore
 import com.macedonga.visor.core.assistant.ChatGptPlan
 import com.macedonga.visor.core.assistant.mcp.McpHub
-import com.macedonga.visor.core.assistant.previewSpeech
 import com.macedonga.visor.core.connection.GlassesConnection
 import com.macedonga.visor.core.settings.GlassesSettings
 import com.macedonga.visor.core.settings.asBool
@@ -47,7 +46,7 @@ private class AppAssistantSettings(private val model: AssistantViewModel, overri
 
     override suspend fun ask(prompt: String): String = model.assistant.ask(prompt)
 
-    override val previewSpeech: suspend (AssistantConfig, String) -> Unit = { config, line -> previewSpeech(config, line) }
+    override val previewSpeech: (suspend (AssistantConfig, String) -> Unit)? = null
 
     @Composable
     override fun Toggle(id: String, sub: String?, problem: String?) = VisorToggleRow(model.toggles.byId(id)!!, sub = sub, problem = problem)
@@ -94,8 +93,16 @@ class WakeWordViewModel @Inject constructor(
 @Composable
 fun WakeWordScreen(model: WakeWordViewModel = hiltViewModel()) = WithAssistantPhone { WakeWordPage(model.enrolment) }
 
-/** Tells the assistant the phrase enrolled on the connected pair, so the phone hears it as a wake word too. */
+/** Retain only the phrase reported for this pair, for display and removing the prefix from questions. */
 fun keepCustomWakePhrase(scope: CoroutineScope, context: Context, connection: GlassesConnection, assistant: Assistant) {
+    scope.launch {
+        assistant.lastWake.collect { wake ->
+            if (wake != null && wake.custom && wake.serial == connection.pair.value) {
+                val prefs = pairPrefs(context, WAKE_WORD_PREFS, wake.serial)
+                prefs.edit().putString(WAKE_WORD_ENROLLED, wake.name).apply()
+            }
+        }
+    }
     scope.launch {
         connection.pair.collect { serial ->
             assistant.customWakePhrase = pairPrefs(context, WAKE_WORD_PREFS, serial).getString(WAKE_WORD_ENROLLED, null)

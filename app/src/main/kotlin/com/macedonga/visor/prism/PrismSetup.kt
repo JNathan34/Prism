@@ -68,8 +68,9 @@ internal fun PermissionOverlay(requests: PermissionRequests, view: PrismViewMode
     val task = requests.shown ?: return
     val context = LocalContext.current
     val finish = { requests.complete(task, task.needs.all { it.granted(context) }) }
-    Dialog(onDismissRequest = finish, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        PrismSetup(view, open = { key -> requests.complete(task, false); open(key) }, back = finish,
+    val cancel = { requests.complete(task, false) }
+    Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        PrismSetup(view, open = { key -> requests.complete(task, false); open(key) }, back = cancel,
             request = task, home = finish)
     }
 }
@@ -92,9 +93,7 @@ internal fun MusicSettings(back: () -> Unit, model: PhoneAccessModel = hiltViewM
     }
 }
 
-internal val voiceNeeds = listOf(Need.NEARBY, Need.MIC, Need.NOTIFY)
-internal fun Context.voiceAccess(need: Need) = if (need == Need.NOTIFY) canShowVoice(this) else need.granted(this)
-internal fun Context.voiceRequests(needs: List<Need> = voiceNeeds) =
+internal fun Context.voiceRequests(needs: List<Need>) =
     needs.flatMap { it.ask(this).toList() }.distinct().filterNot { allows(it) }.toTypedArray()
 
 @Composable
@@ -107,23 +106,20 @@ private fun AccessMark(allowed: Boolean, description: String = "Allowed") {
     }
 }
 
-/** Ask for Bluetooth first. Prism voice can then request the microphone and notification together. */
+/** One permission centre, also used for contextual requests from the native gallery and settings. */
 @Composable
 internal fun PrismSetup(view: PrismViewModel, open: (NavKey) -> Unit, back: () -> Unit,
     request: PermissionTask? = null, model: PhoneAccessModel = hiltViewModel(), home: () -> Unit) {
     val context = LocalContext.current
     val activity = LocalActivity.current
-    val config by view.store.config.collectAsStateWithLifecycle()
-    val consent by view.store.consent.collectAsStateWithLifecycle()
-    val target by view.headset.target.collectAsStateWithLifecycle()
-    val route by view.mode.route.collectAsStateWithLifecycle()
-    val voice by view.talk.state.collectAsStateWithLifecycle()
-    val ready = config.readyForVoice && consent[config.service.id] == true
-    val direct = route == Route.DIRECT
+    val pairs by view.pairs.stored.collectAsStateWithLifecycle()
+    val active by view.mode.route.collectAsStateWithLifecycle()
+    val state by view.connection.state.collectAsStateWithLifecycle()
+    val address = model.address()?.takeIf { device -> pairs.orEmpty().any { it.address.equals(device, true) } }
+        ?: pairs.orEmpty().singleOrNull()?.address
     var revision by remember { mutableIntStateOf(0) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var optional by rememberSaveable { mutableStateOf(false) }
-    var more by rememberSaveable { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         revision++
@@ -135,32 +131,16 @@ internal fun PrismSetup(view: PrismViewModel, open: (NavKey) -> Unit, back: () -
         revision++
         onPauseOrDispose { }
     }
-    val access = remember(revision) { voiceNeeds.associateWith(context::voiceAccess) }
-    val complete = access.values.all { it }
-    val accent = LocalStyle.current.finish.accent
-    val device = target
-    var inFront by remember { mutableStateOf(false) }
-    var routes by remember { mutableStateOf(emptyList<AudioChoice>()) }
-    LifecycleResumeEffect(Unit) {
-        inFront = true
-        onPauseOrDispose { inFront = false }
+    fun allowed(need: Need): Boolean = when (need) {
+        Need.COMPANION -> address != null && com.macedonga.visor.phone.companionAssociated(context, address)
+        else -> need.granted(context)
     }
-    LaunchedEffect(device, inFront, access[Need.NEARBY], direct, request) {
-        if (device != null && inFront && access[Need.NEARBY] == true && !direct && request == null) {
-            while (isActive) {
-                routes = audioChoices(context).filter { it.bluetooth }
-                delay(1500)
-            }
-        } else routes = emptyList()
-    }
-    val audio = device?.audio(routes)
-    val enabled = voice.active && voice.automatic
     fun ask(needs: List<Need>) {
         note = ""
         val missing = context.voiceRequests(needs)
         when {
             missing.isNotEmpty() -> permissions.launch(missing)
-            Need.NOTIFY in needs && !canShowVoice(context) -> context.launchSafely(
+            Need.NOTIFY in needs && !androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled() -> context.launchSafely(
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
             else -> openAppPage(context)
         }
@@ -168,8 +148,10 @@ internal fun PrismSetup(view: PrismViewModel, open: (NavKey) -> Unit, back: () -
     fun requestOne(need: Need) {
         when {
             need == Need.LISTENER -> openListenerPage(context)
-            need.granted(context) -> openAppPage(context)
-            need == Need.COMPANION -> associateCompanion(context, model.address() ?: target?.address,
+            allowed(need) -> openAppPage(context)
+            need == Need.COMPANION && address == null -> note = "Import your glasses pairing first."
+            need == Need.COMPANION && !allowed(Need.NEARBY) -> ask(listOf(Need.NEARBY))
+            need == Need.COMPANION -> associateCompanion(context, address,
                 { companion.launch(IntentSenderRequest.Builder(it).build()) },
                 { note = "Android couldn’t associate this device." })
             else -> ask(listOf(need))
@@ -178,7 +160,7 @@ internal fun PrismSetup(view: PrismViewModel, open: (NavKey) -> Unit, back: () -
     if (request != null) {
         // The same permission hub can focus on a single optional feature without losing the
         // operation behind it. The user continues explicitly after reviewing Android's decision.
-        val missing = remember(revision, request) { request.needs.filterNot { it.granted(context) } }
+        val missing = remember(revision, request, address) { request.needs.filterNot(::allowed) }
         Page("Setup & permissions", back) {
             Section("Access for this feature")
             Group {
@@ -200,177 +182,72 @@ internal fun PrismSetup(view: PrismViewModel, open: (NavKey) -> Unit, back: () -
         }
         return
     }
-    val phone = route == Route.PHONE_GEMINI
-    val nearby = access[Need.NEARBY] == true
-    val progress = when {
-        !nearby -> 1
-        device == null -> 2
-        !phone && !ready -> 3
-        else -> 4
+
+    val access = remember(revision, address, state.target) { Need.entries.associateWith(::allowed) }
+    @Composable fun RowFor(need: Need, text: String = stringResource(need.title), why: String = stringResource(need.why)) {
+        val ok = access[need] == true
+        val icon = when (need) {
+            Need.NEARBY -> PrismGlyphs.Bluetooth
+            Need.COMPANION -> PrismGlyphs.Frames
+            Need.NOTIFY -> Icons.Bell
+            Need.WIFI -> Icons.Wifi
+            Need.NETWORK -> Icons.Globe
+            Need.LISTENER -> Icons.Mirror
+            Need.CONTACTS -> Icons.People
+            Need.SMS -> PrismGlyphs.Messages
+            Need.CALLS, Need.CALL_CONTROL -> Icons.Phone
+            Need.LOCATION, Need.LOCATION_ALWAYS -> Icons.Pin
+            Need.CALENDAR -> Icons.Timer
+        }
+        Detail(icon, text, why, trailing = { AccessMark(ok) }) { requestOne(need) }
     }
-    val steps = if (phone) 2 else 4
-    var details by rememberSaveable { mutableStateOf(false) }
-    Page("Setup & permissions", back) {
-        if (!direct && !voice.active) {
-            if (progress <= steps) {
-                Text("Step $progress of $steps", color = accent, style = Visor.type.label, fontWeight = FontWeight.Medium)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (n in 1..steps) Spacer(Modifier.height(4.dp).weight(1f)
-                        .background(if (n <= progress) accent else Color(0xFF30333D), CircleShape))
-                }
-            }
-            val heading = when {
-                !nearby -> "Find your glasses"
-                device == null -> "Choose your glasses"
-                phone -> "Use Gemini on your phone"
-                !ready -> "Who should answer?"
-                !complete -> "Allow hands-free voice"
-                else -> "Say “${LocalStyle.current.phrase}”"
-            }
-            Text(heading, color = White, style = Visor.type.title, fontWeight = FontWeight.SemiBold)
-            when {
-                !nearby -> {
-                    Note("Allow Nearby devices so Prism can find your Wayfarers over Bluetooth. The microphone stays off.")
-                    Action("Allow nearby devices", icon = PrismGlyphs.Bluetooth) { ask(listOf(Need.NEARBY)) }
-                }
-                device == null -> {
-                    Note("If your Wayfarers are already paired, put them on and select them from the connected devices.")
-                    Action("Find my glasses", icon = Icons.Glasses) { open(BluetoothKey) }
-                }
-                phone -> {
-                    Note("Say “Hey Google” near the phone with Voice Match on. Choose your glasses in Samsung’s Media output. Prism’s microphone stays off.")
-                    Action("Done", icon = Icons.Check, onClick = home)
-                }
-                !ready -> {
-                    Note("Use the Gemini app on this phone, sign in to ChatGPT or choose another assistant.")
-                    Action("Choose an assistant", icon = Icons.Voice) { open(ProvidersKey) }
-                }
-                !complete -> {
-                    Note("Prism uses your phone mic for “${LocalStyle.current.phrase}”. The notification lets you pause or stop listening.")
-                    Action(if (context.voiceRequests().isEmpty()) "Enable voice notifications" else "Allow voice permissions",
-                        icon = Icons.Shield) { ask(voiceNeeds) }
-                }
-                else -> {
-                    Note("The phone listens locally while your glasses are connected, even when locked. " +
-                        config.provider.label + " receives your question after the wake phrase. Replies play in your glasses.")
-                    Action("Enable auto-listening", icon = Icons.Mic) {
-                        if (voiceNeeds.all(context::voiceAccess) && device == view.headset.target.value && !view.talk.state.value.active &&
-                            view.store.config.value == config && view.store.allows(config.service) &&
-                            view.mode.route.value == route) {
-                            view.mode.selectProvider(config.provider)
-                            view.talk.listenOnConnect(device)
-                            if (view.talk.state.value.active) home() else note = view.talk.state.value.message
-                        } else {
-                            revision++
-                            note = "Settings changed. Check your access and device."
-                        }
-                    }
-                    Note("Pause from the notification. After a restart, Android may ask you to tap Resume.")
-                }
-            }
-            if (settings && (!nearby || (!phone && !complete))) Action("Android app settings", primary = false) { openAppPage(context) }
-            if (device != null && nearby && audio == null) {
-                Note("Your glasses are saved. Check Media output if you can’t hear them.")
-            }
-        } else if (voice.active) {
-            Action(if (enabled) "Manage automatic listening" else "Return to conversation", icon = Icons.Voice) { open(VoiceKey) }
-        }
-        if (note.isNotEmpty()) Note(note, color = accent)
-        if (!direct && device != null && nearby) Group {
-            MenuRow(PrismGlyphs.Frames, "Glasses", if (audio != null) "Connected" else "Saved") {
-                open(if (voice.active) VoiceKey else BluetoothKey)
-            }
-            if (ready || phone) {
-                Rule()
-                MenuRow(Icons.Voice, "Assistant", if (phone) "Gemini app" else config.provider.label) { open(ProvidersKey) }
-            }
-            if (!phone && ready) {
-                Rule()
-                MenuRow(Icons.Ear, "Wake phrase", LocalStyle.current.phrase) { open(WakeKey) }
-            }
-        }
-        if (!direct && !phone && complete && !voice.active && audio != null) {
-            Group {
-                Detail(Icons.Pulse, "Test “${LocalStyle.current.phrase}” offline", "Check the mic and your glasses audio.") {
-                    if (device.audio(audioChoices(context)) == audio && voiceNeeds.all(context::voiceAccess)) {
-                        view.talk.start(audio, live = false, wake = WakeDuration.TEST)
-                        if (view.talk.state.value.active) open(VoiceKey)
-                    } else note = "Check your media connection and voice access."
-                }
-            }
-        }
+    Page("Permissions", back) {
+        Section("Glasses")
         Group {
-            Detail(Icons.Shield, "All permissions", trailing = {
-                Icon(if (details) Icons.ChevronDown else Icons.Chevron, null, Modifier.size(19.dp), tint = Dim)
-            }) { details = !details }
+            RowFor(Need.NEARBY, "Nearby devices", "Connect to your saved Ray-Bans.")
+            Rule()
+            RowFor(Need.COMPANION, "Auto-reconnect", "Let Android wake Prism when your glasses come back in range.")
+            Rule()
+            RowFor(Need.NOTIFY, "Notifications", "Show battery levels and shortcuts.")
         }
-        if (details) {
-            Group {
-                for ((i, need) in voiceNeeds.withIndex()) {
-                    if (i != 0) Rule()
-                    val ok = access[need] == true
-                    val (icon, name, reason) = when (need) {
-                        Need.NEARBY -> Triple(Icons.Glasses, "Nearby devices", "Find and connect your glasses")
-                        Need.MIC -> Triple(Icons.Mic, "Microphone", if (phone) "Not needed for phone Gemini" else "Use the phone mic for “${LocalStyle.current.phrase}”")
-                        else -> Triple(Icons.Bell, "Notifications", if (phone) "Not needed for phone Gemini" else "See mic status and pause listening")
-                    }
-                    Detail(icon, name, reason, tint = accent, trailing = { AccessMark(ok) }) {
-                        if (ok) openAppPage(context) else ask(listOf(need))
-                    }
+        if (settings) Action("Open Android settings") { openAppPage(context) }
+        if (note.isNotEmpty()) Note(note)
+        when {
+            !access.getValue(Need.NEARBY) -> Action("Allow nearby devices") { requestOne(Need.NEARBY) }
+            address == null -> Action("Set up glasses") { open(DevicesKey) }
+            active != Route.DIRECT || com.macedonga.visor.connection.GlassesService.stoppedByUser -> {
+                Note("For hands-free use, allow auto-reconnect above. Leave notifications off if you don’t want a battery readout.")
+                Action("Connect glasses", icon = PrismGlyphs.Bluetooth) {
+                    if (view.connect()) home() else note = "Couldn’t connect. Check Bluetooth and try again."
                 }
             }
-            val unrestricted = remember(revision) { context.getSystemService(PowerManager::class.java)
-                .isIgnoringBatteryOptimizations(context.packageName) }
-            Group {
-                if (!phone) {
-                    Detail(Icons.Battery, "Background activity", if (unrestricted) "Battery use is unrestricted"
-                        else "If Samsung stops Prism, choose Battery then Unrestricted in App info.", tint = accent) { openAppPage(context) }
-                    Rule()
-                }
-                Detail(Icons.Camera, "Glasses camera", if (phone) "Review a photo before sharing" else "Optional · One photo for a visual question", tint = accent) { open(VisionKey) }
+        }
+        Section("Optional")
+        Group {
+            RowFor(Need.WIFI, "Nearby Wi-Fi", "Import photos and videos from your glasses.")
+            if (Build.VERSION.SDK_INT >= 37) {
                 Rule()
-                Detail(Icons.Shield, "Optional permissions", "Contacts, replies and device features", tint = accent,
-                    trailing = { Icon(if (optional) Icons.ChevronDown else Icons.Chevron, null, Modifier.size(19.dp), tint = Dim) }) {
-                    optional = !optional
-                }
+                RowFor(Need.NETWORK, "Local network", "Connect to the glasses’ Wi-Fi network.")
             }
+            Rule()
+            RowFor(Need.LISTENER, "Notification access", "Read and reply to messages you choose.")
+            Rule()
+            RowFor(Need.CONTACTS, "Contacts", "Find a contact by name.")
+            Rule()
+            Detail(Icons.Apps, if (optional) "Fewer permissions" else "Other permissions", trailing = {
+                Icon(if (optional) Icons.Minus else Icons.Plus, null, Modifier.size(20.dp), tint = Soft)
+            }) { optional = !optional }
             if (optional) {
-                Note("Only enable features you use. These are separate from hands-free voice.")
-                val optionalNeeds = listOf(Need.CONTACTS, Need.LISTENER) + if (more)
-                    Need.entries.filterNot { it in voiceNeeds || it == Need.CONTACTS || it == Need.LISTENER ||
-                        (it == Need.NETWORK && Build.VERSION.SDK_INT < 37) } else emptyList()
-                Group {
-                    for ((i, need) in optionalNeeds.withIndex()) {
-                        val ok = remember(revision, need) { need.granted(context) }
-                        if (i > 0) Rule()
-                        Detail(when (need) {
-                            Need.CONTACTS -> Icons.People
-                            Need.LISTENER -> Icons.Reply
-                            else -> Icons.Shield
-                        }, stringResource(need.title), when (need) {
-                            Need.CONTACTS -> "Find WhatsApp recipients by name"
-                            Need.LISTENER -> "Reply to WhatsApp notifications. Android grants access across apps."
-                            else -> stringResource(need.why)
-                        }, tint = accent, trailing = { AccessMark(ok) }) {
-                            requestOne(need)
-                        }
-                        if (!ok && need.restricted(context)) {
-                            Note("If Android blocks this, open App info and review restricted settings.", Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
-                        }
-                    }
-                    if (more) {
-                        Rule()
-                        Detail(Icons.Speaker, "Spotify", "Optional search credentials") { open(MusicSettingsKey) }
-                    }
-                    if (!more) {
-                        Rule()
-                        Detail(Icons.Plus, "More device permissions", "Calls, calendar, location and direct control") { more = true }
-                    }
+                for (need in listOf(Need.SMS, Need.CALLS, Need.CALL_CONTROL, Need.CALENDAR, Need.LOCATION,
+                    Need.LOCATION_ALWAYS)) {
+                    Rule()
+                    if (need == Need.LOCATION) RowFor(need, "Location", "Add places to your captures and answer local questions.")
+                    else RowFor(need)
                 }
-                Action("Android app settings", primary = false) { openAppPage(context) }
+                Rule()
+                MenuRow(Icons.Plug, "Spotify") { open(MusicSettingsKey) }
             }
         }
-        if (direct || !phone && (complete || details))
-            Detail(Icons.Info, "Voice model terms", "Using the included voices means accepting the model’s use restrictions.") { open(VoiceTermsKey) }
+        Note("Voice uses the microphones in your glasses. Prism never asks Android for microphone access.")
     }
 }

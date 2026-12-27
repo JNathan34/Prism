@@ -11,6 +11,7 @@ kotlin {
     compilerOptions.freeCompilerArgs.add("-Xexpect-actual-classes")
 
     android {
+        withHostTestBuilder {}.configure {}
         namespace = "com.macedonga.visor.core.assistant"
         compileSdk = libs.versions.compileSdk.get().toInt()
         minSdk = libs.versions.minSdk.get().toInt()
@@ -20,6 +21,9 @@ kotlin {
     sourceSets.commonMain.dependencies {
         api(project(":core:connection"))
         implementation(libs.kotlinx.coroutines.core)
+    }
+    sourceSets.getByName("androidHostTest").dependencies {
+        implementation("junit:junit:4.13.2")
     }
     sourceSets.androidMain.dependencies {
         // The photo for a visual question comes over airship.

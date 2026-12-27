@@ -12,8 +12,8 @@ android {
     defaultConfig {
         applicationId = "uk.plexpoint.prism"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.7.0"
         // Prism has a different signing key and must never suggest an upstream APK.
         buildConfigField("boolean", "TAGGED", "false")
     }
@@ -28,7 +28,8 @@ android {
     }
 
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("prismJni").get().asFile)
-    sourceSets.getByName("main").assets.srcDir(rootProject.file(".prism-deps/assets"))
+    // Never include the old Android-microphone keyword models, even after upgrading an existing build tree.
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("glassesAssets").get().asFile)
     val voiceFixtures = providers.environmentVariable("PRISM_VOICE_FIXTURES").orNull
     val nativeVoice = rootProject.file(".prism-deps/sherpa-onnx-v2.0.4-win-x64-jni/lib")
     val voiceAssets = rootProject.file(".prism-deps/assets/voice")
@@ -66,10 +67,6 @@ android {
 
 dependencies {
     // Camera access is optional at runtime. Meta's own Developer Mode allows a personal build.
-    implementation("com.meta.wearable:mwdat-core:1.2.0")
-    implementation("com.meta.wearable:mwdat-camera:1.2.0")
-    testImplementation("com.meta.wearable:mwdat-mockdevice:1.2.0")
-    androidTestImplementation("com.meta.wearable:mwdat-mockdevice:1.2.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     implementation(files(rootProject.file(".prism-deps/sherpa-onnx-2.0.4.aar")))
@@ -110,9 +107,6 @@ dependencies {
 
     // Reads a computer's code: Settings > Computers.
     implementation(libs.androidx.camera.core)
-    implementation(libs.androidx.camera.camera2)
-    implementation(libs.androidx.camera.lifecycle)
-    implementation(libs.androidx.camera.view)
     implementation(libs.zxing.cpp)
 
     // The Android build is the .aar; the module's main artifact is the desktop jar.
@@ -127,3 +121,11 @@ dependencies {
     implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
     ksp(libs.hilt.compiler)
 }
+
+val stageGlassesVoice = tasks.register<Sync>("stageGlassesVoice") {
+    from(rootProject.file(".prism-deps/assets")) {
+        include("speech/**", "voice/english/**", "voice/silero_vad.onnx")
+    }
+    into(layout.buildDirectory.dir("glassesAssets"))
+}
+tasks.named("preBuild").configure { dependsOn(stageGlassesVoice) }

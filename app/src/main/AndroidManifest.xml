@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- INTERNET: the Meta login during setup, the glasses' socket on Wi-Fi Direct, and the model, which may be a
@@ -21,8 +22,10 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
-    <!-- So the phone's speech recogniser hears the glasses with Visor in the background (phone languages). -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Questions enter over the glasses' authenticated data link. Reject capture permissions from libraries too. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" tools:node="remove" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" tools:node="remove" />
     <!-- The companion device's presence wakes Visor from the background, as the Meta app's does. -->
     <uses-permission android:name="android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND" />
     <uses-permission android:name="android.permission.REQUEST_COMPANION_USE_DATA_IN_BACKGROUND" />
@@ -41,24 +44,20 @@
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
-    <!-- The glasses' microphone for the assistant and the custom wake word; the phone's while the Meta AI mic is held. -->
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
-    <!-- Reads the code a computer shows, to link Visor on it. -->
-    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Only the authenticated frames supply images. The computer-link QR picker opens an existing file. -->
+    <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
     <!-- Keeps the Wi-Fi awake while files go to a linked computer. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <uses-feature android:name="android.hardware.bluetooth" android:required="true" />
-    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <!-- Speech recognisers and voices, and the SMS, media, map and music apps the glasses use. -->
     <queries>
-        <package android:name="com.google.android.apps.bard" />
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
         <intent>
@@ -106,11 +105,6 @@
         android:theme="@style/Theme.Visor"
         android:usesCleartextTraffic="true">
 
-        <!-- Local developer build. These are the DAT Developer Mode placeholders. -->
-        <meta-data android:name="com.meta.wearable.mwdat.APPLICATION_ID" android:value="0" />
-        <meta-data android:name="com.meta.wearable.mwdat.CLIENT_TOKEN" android:value="0" />
-        <meta-data android:name="com.meta.wearable.mwdat.ANALYTICS_OPT_OUT" android:value="true" />
-
         <activity
             android:name=".MainActivity"
             android:launchMode="singleTop"
@@ -121,12 +115,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="prismglasses" />
             </intent-filter>
             <!-- A long press on the Quick Settings tile opens the app. -->
             <intent-filter>
@@ -230,12 +218,6 @@
         </service>
 
         <provider
-            android:name=".prism.GlassesPhotoProvider"
-            android:authorities="${applicationId}.preview"
-            android:exported="false"
-            android:grantUriPermissions="true" />
-
-        <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"
             android:exported="false"
@@ -245,57 +227,18 @@
                 android:resource="@xml/shared_files" />
         </provider>
 
-        <activity
-            android:name=".prism.TileTalkActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:theme="@style/Theme.Visor" />
-        <service
-            android:name=".prism.TalkTile"
-            android:exported="true"
-            android:icon="@drawable/ic_stat_visor"
-            android:label="@string/prism_talk"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-        <service
-            android:name=".prism.TalkService"
-            android:exported="false"
-            android:stopWithTask="false"
-            android:foregroundServiceType="microphone|connectedDevice" />
-        <!-- Enabled only by Listen on connect. Only the Bluetooth system may signal a change.
-             On a cold start a verified connection can post a reminder, never open a mic. -->
-        <receiver
-            android:name=".prism.GlassesConnectionReceiver"
-            android:enabled="false"
-            android:exported="true"
-            android:permission="android.permission.BLUETOOTH_PRIVILEGED">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED" />
-                <action android:name="android.bluetooth.action.LE_AUDIO_CONNECTION_STATE_CHANGED" />
-                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
-                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
-            </intent-filter>
-        </receiver>
-        <receiver
-            android:name=".prism.AutoControlReceiver"
-            android:exported="false" />
-
         <service
             android:name=".connection.GlassesService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice|microphone" />
+            android:foregroundServiceType="connectedDevice" />
 
-        <!-- An update kills the service; this starts the connection again, as the presence does. -->
+        <!-- Reconnect after unlock on reboot or after an update, even if the frames were already nearby. -->
         <receiver
             android:name=".connection.AfterUpdate"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
 

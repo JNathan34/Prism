@@ -36,18 +36,18 @@ internal enum class HomeButton(val title: String, val icon: ImageVector?) {
     GALLERY("Gallery", PrismGlyphs.Gallery),
     WHATSAPP("WhatsApp", null),
     CHATS("Chats", PrismGlyphs.Messages),
-    TALK("Talk", Icons.Mic),
+    TALK("Voice", Icons.Voice),
     CAMERA("Camera", Icons.Camera),
     ASSISTANTS("Assistants", Icons.Apps),
-    VOICE("Voice", Icons.Speaker),
+    VOICE("Sound", Icons.Speaker),
     SETUP("Setup", Icons.Shield);
 
-    fun destination(direct: Boolean): NavKey = when (this) {
-        GLASSES -> if (direct) HomeKey else DevicesKey
-        GALLERY -> if (direct) MediaKey else LibraryKey
+    fun destination(): NavKey = when (this) {
+        GLASSES -> DevicesKey
+        GALLERY -> MediaKey
         WHATSAPP -> MessagesKey
         CHATS -> MetaAiKey
-        TALK -> VoiceKey
+        TALK -> VoiceHubKey
         CAMERA -> VisionKey
         ASSISTANTS -> ProvidersKey
         VOICE -> SoundKey

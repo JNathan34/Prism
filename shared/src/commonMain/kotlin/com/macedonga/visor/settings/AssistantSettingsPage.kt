@@ -95,14 +95,14 @@ fun AssistantSettingsPage(model: AssistantSettings, open: (PlaceKey) -> Unit) {
     val sessionVoices by model.store.sessionVoices.collectAsStateWithLifecycle()
     val phase by model.phase.collectAsStateWithLifecycle()
     val mic = phone.settingsMic()
-    val hearing = mic.allowed
+    val hearing = !phone.supportsPhoneMic || mic.allowed
     // Home-network addresses can need the phone's leave (#184).
     val lan = phone.localNetwork()
     val lanAllowed = lan.allowed
     val lanUrls = listOfNotNull(
         config.baseUrl.takeIf { config.provider == Provider.OPENAI_COMPATIBLE },
         config.liveBaseUrl.takeIf { config.liveProvider == Provider.OPENAI_COMPATIBLE && !config.liveSameProvider },
-        config.phraseBaseUrl.takeIf { it.isNotBlank() },
+        config.phraseConfig?.baseUrl,
         config.ttsBaseUrl.takeIf { config.tts == TtsPath.CLOUD },
     )
     val needsLan by produceState(false, lanAllowed, lanUrls) { value = !lanAllowed && lanUrls.any { phone.reachesLocalNetwork(it) } }
@@ -154,7 +154,7 @@ fun AssistantSettingsPage(model: AssistantSettings, open: (PlaceKey) -> Unit) {
 
     // Listing the wake phrase server's models checks its address and key and fills its model list.
     var phraseCheck by remember { mutableStateOf<KeyCheck>(KeyCheck.None) }
-    LaunchedEffect(config.phraseBaseUrl, config.phraseApiKey, lanAllowed, consent) {
+    LaunchedEffect(config.usePhraseServer, config.phraseBaseUrl, config.phraseApiKey, lanAllowed, consent) {
         val probe = config.phraseConfig
         if (probe == null || !model.store.allows(probe.service)) {
             phraseCheck = KeyCheck.None
@@ -381,12 +381,12 @@ fun AssistantSettingsPage(model: AssistantSettings, open: (PlaceKey) -> Unit) {
                     row {
                         ValueRow(
                             stringResource(Res.string.ai_phrase_url),
-                            config.phraseBaseUrl.ifEmpty { stringResource(Res.string.ai_same_model) },
+                            config.phraseConfig?.baseUrl ?: stringResource(Res.string.ai_same_model),
                             sub = stringResource(Res.string.ai_phrase_url_sub),
                             onClick = { sheet = "phrase_url" },
                         )
                     },
-                    if (config.phraseBaseUrl.isNotBlank()) row {
+                    if (config.phraseConfig != null) row {
                         val (sub, problem) = when (val c = phraseCheck) {
                             KeyCheck.None -> null to null
                             KeyCheck.Checking -> stringResource(Res.string.ai_key_checking) to null
@@ -400,7 +400,7 @@ fun AssistantSettingsPage(model: AssistantSettings, open: (PlaceKey) -> Unit) {
                             onClick = { sheet = "phrase_key" }, sub = sub, problem = problem, busy = phraseCheck == KeyCheck.Checking,
                         )
                     } else null,
-                    if (config.phraseBaseUrl.isNotBlank()) row {
+                    if (config.phraseConfig != null) row {
                         ValueRow(
                             stringResource(Res.string.ai_model),
                             modelWords(config.phraseModel).ifEmpty { stringResource(Res.string.settings_not_set) },
@@ -627,7 +627,10 @@ fun AssistantSettingsPage(model: AssistantSettings, open: (PlaceKey) -> Unit) {
         )
         "phrase_url" -> TextSheet(
             stringResource(Res.string.ai_phrase_url), config.phraseBaseUrl,
-            onSave = { url -> model.store.update { it.copy(phraseBaseUrl = url.trim()) } },
+            onSave = { url -> model.store.update {
+                if (it.phraseBaseUrl == url.trim()) it.copy(usePhraseServer = true)
+                else it.copy(phraseBaseUrl = url.trim(), phraseApiKey = "", phraseModel = "", usePhraseServer = true)
+            } },
             onDismiss = { sheet = null }, keyboard = KeyboardType.Uri, valid = { it.isBlank() || isWebAddress(it) },
         )
         "phrase_key" -> TextSheet(

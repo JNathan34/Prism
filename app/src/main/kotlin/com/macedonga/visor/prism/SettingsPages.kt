@@ -38,7 +38,7 @@ import kotlinx.serialization.Serializable
 @Composable
 internal fun MenuRow(icon: ImageVector, label: String, value: String = "", action: () -> Unit) {
     val big = LocalDensity.current.fontScale >= 1.3f
-    Detail(icon, label, if (big) value else "", tint = LocalStyle.current.finish.accent,
+    Detail(icon, label, if (big) value else "", tint = White,
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!big && value.isNotBlank()) Text(value,
@@ -51,55 +51,25 @@ internal fun MenuRow(icon: ImageVector, label: String, value: String = "", actio
 
 @Composable
 internal fun OptionsPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () -> Unit) {
-    val route by view.mode.route.collectAsStateWithLifecycle()
-    val config by view.store.config.collectAsStateWithLifecycle()
-    val active by view.talk.state.collectAsStateWithLifecycle()
-    val phone = route == Route.PHONE_GEMINI
-    val direct = route == Route.DIRECT
-    val context = LocalContext.current
-    var voice by remember(config.provider) { mutableStateOf(VoiceStyle.read(context, config.provider)) }
-    LifecycleResumeEffect(config.provider) {
-        voice = VoiceStyle.read(context, config.provider)
-        onPauseOrDispose { }
-    }
-    val consent by view.store.consent.collectAsStateWithLifecycle()
-    val provider = when {
-        phone -> "Gemini app"
-        config.enabled && config.readyForVoice && consent[config.service.id] == true -> config.provider.label
-        else -> "Choose"
-    }
+    val state = glassesState(view)
+    val prefs by view.notices.choice.collectAsStateWithLifecycle()
     Page("Settings", back) {
         Group {
-            MenuRow(Icons.Voice, "Assistant", provider) { open(ProvidersKey) }
-            if (!phone) {
-                Rule()
-                if (!direct) {
-                    MenuRow(Icons.Ear, "Hands-free", when {
-                        active.muted -> "Paused"
-                        active.automatic -> "On"
-                        else -> "Off"
-                    }) { open(if (active.active) VoiceKey else PhoneAccessKey) }
-                    Rule()
-                    MenuRow(Icons.Mic, "Wake phrase", LocalStyle.current.phrase) { open(WakeKey) }
-                    Rule()
-                }
-                MenuRow(Icons.Speaker, "Voice and speed", voice.voice.title) { open(SoundKey) }
-            } else {
-                Rule()
-                MenuRow(Icons.Ear, "Hey Google", "Phone") { open(GeminiKey) }
-            }
+            MenuRow(PrismGlyphs.Frames, "My glasses", if (state.hasPair) state.status else "Set up") { open(DevicesKey) }
+            Rule()
+            MenuRow(Icons.Voice, "Assistant", if (!state.configured) "Set up" else state.selected.label) { open(VoiceHubKey) }
+            Rule()
+            MenuRow(Icons.Mic, "Wake phrase", if (state.connected && state.custom != null) state.phrase else "") { open(WakeKey) }
         }
         Group {
-            MenuRow(PrismGlyphs.Frames, "Glasses") { open(DevicesKey) }
+            MenuRow(Icons.Bell, "Notifications", if (prefs.enabled) prefs.display.label else "Off") { open(NoticeKey) }
             Rule()
-            MenuRow(Icons.Camera, "Glasses camera") { open(VisionKey) }
+            MenuRow(Icons.Moon, "Appearance", LocalStyle.current.theme.label) { open(StyleKey) }
             Rule()
-            MenuRow(Icons.Shield, "Setup & permissions") { open(PhoneAccessKey) }
+            MenuRow(Icons.Shield, "Permissions") { open(PhoneAccessKey) }
         }
         Group {
-            MenuRow(Icons.Settings, "Customise Prism") { open(StyleKey) }
-            Rule()
-            MenuRow(Icons.Apps, "More features") { open(MoreKey) }
+            MenuRow(Icons.Settings, "Advanced") { open(MoreKey) }
             Rule()
             MenuRow(Icons.Info, "About Prism", BuildConfig.VERSION_NAME) { open(CreditsKey) }
         }
@@ -108,48 +78,24 @@ internal fun OptionsPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
 
 @Composable
 internal fun MorePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () -> Unit) {
-    val route by view.mode.route.collectAsStateWithLifecycle()
-    val active by view.talk.state.collectAsStateWithLifecycle()
-    Page("More features", back) {
+    val direct by view.mode.route.collectAsStateWithLifecycle()
+    Page("Advanced", back) {
         Group {
-            MenuRow(Icons.Chat, "WhatsApp") { open(MessagesKey) }
+            Detail(Icons.Settings, "All glasses settings", "Explore the controls available on your frames.") {
+                open(if (direct == Route.DIRECT) SettingsKey else DevicesKey)
+            }
             Rule()
-            MenuRow(Icons.Gallery, "Photos and videos") { open(if (route == Route.DIRECT) MediaKey else LibraryKey) }
-            if (route != Route.PHONE_GEMINI) {
-                Rule()
-                MenuRow(Icons.Lines, "Assistant conversations") { open(MetaAiKey) }
-                Rule()
-                MenuRow(Icons.Voice, "Talk and Live") { open(VoiceKey) }
-                if (route != Route.DIRECT) {
-                    Rule()
-                    MenuRow(Icons.Ear, "Timed listening") { open(if (active.active) VoiceKey else HandsFreeKey) }
-                }
-            }
-        }
-        Section("Advanced")
-        Group {
-            if (route != Route.PHONE_GEMINI) {
-                MenuRow(Icons.Code, "Assistant settings") { open(AssistantSettingsKey) }
-                Rule()
-            }
-            MenuRow(Icons.Glasses, "Direct control") { open(ControllerKey) }
-            if (route == Route.DIRECT) {
-                Rule()
-                MenuRow(Icons.Touch, "Glasses controls") { open(SettingsKey) }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun LibraryPage(open: (NavKey) -> Unit, back: () -> Unit) {
-    Page("Photos and videos", back) {
-        Group {
-            Detail(Icons.Gallery, "Prism gallery", "Photos and videos already imported into Prism.") { open(MediaKey) }
+            Detail(Icons.Voice, "Assistant tools", "Integrations, memory and advanced model settings.") { open(AssistantSettingsKey) }
             Rule()
-            Detail(Icons.Glasses, "Manage glasses", "Check direct control and imports.") { open(DevicesKey) }
+            Detail(Icons.Chat, "WhatsApp", "Link your account and review drafts.") { open(MessagesKey) }
         }
-        Note("You can still use the glasses’ capture button. For visual questions, link a camera in Glasses. Media imports need direct control.")
+        Group {
+            Detail(Icons.Archive, "Back up and restore", "Save your settings and pairing.") { open(BackupKey()) }
+            Rule()
+            Detail(Icons.Computer, "Computers", "Manage devices that can import your captures.") { open(ComputersKey) }
+            Rule()
+            Detail(Icons.Pulse, "Diagnostics", "Check your glasses connection.") { open(DeviceKey) }
+        }
     }
 }
 
@@ -175,8 +121,8 @@ internal fun CreditsPage(open: (NavKey) -> Unit, back: () -> Unit) {
             Detail(Icons.Archive, "Licences and notices", "GNU AGPL v3 · Prism source accompanies the installer.") { open(NoticesKey) }
         }
         Section("Your data")
-        Note("Hands-free and English Talk recognise speech on this phone and send questions as text. For a visual question, the linked camera sends one photo to the assistant you approved. The Gemini app handles its own audio. Photos in phone mode require a manual share. Recent turns stay in memory for the session. Live shares audio. Other Talk languages use Android speech services. Direct control has separate history settings.")
-        Note("Talk sessions stop after 90 seconds of inactivity or 15 minutes total. Listen on connect keeps monitoring with the mic off between connections. An optional linked device keeps its session on this phone until unlinked.")
+        Note("Questions come from your glasses. Prism sends them to the service you approve. Visual questions can include a fresh image. Review history and optional audio sharing under Assistant tools.")
+        Note("Your glasses listen for the wake phrase. The connection can stay active when the screen is off. Disconnect in My glasses to pause automatic reconnection.")
         Note("Prism is provided without warranty. Bluetooth pairing does not include Meta firmware updates or factory activation.")
     }
 }
@@ -187,7 +133,7 @@ internal fun NoticesPage(back: () -> Unit, voiceOnly: Boolean = false) {
     val notices by produceState<List<String>>(emptyList()) {
         value = withContext(Dispatchers.IO) {
             val files = if (voiceOnly) listOf("supertonic.txt")
-                else listOf("agpl-3.0.txt", "brands.txt", "inter-ofl.txt", "linked-device.txt", "voice.txt", "supertonic.txt", "meta-wearables.txt")
+                else listOf("agpl-3.0.txt", "brands.txt", "inter-ofl.txt", "linked-device.txt", "voice.txt", "supertonic.txt")
             files.flatMap { file ->
                 context.assets.open("licenses/$file").bufferedReader().use { it.readText() }
                     .split(Regex("\\r?\\n\\s*\\r?\\n")).filter(String::isNotBlank)

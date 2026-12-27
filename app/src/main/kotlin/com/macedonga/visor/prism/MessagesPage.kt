@@ -35,7 +35,6 @@ internal fun MessagesPage(view: PrismViewModel, open: (NavKey) -> Unit, back: ()
     val link = box.link
     val scope = rememberCoroutineScope()
     val draft by box.draft.collectAsStateWithLifecycle()
-    val route by view.mode.route.collectAsStateWithLifecycle()
     var who by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
     var number by remember { mutableStateOf("") }
@@ -151,10 +150,7 @@ internal fun MessagesPage(view: PrismViewModel, open: (NavKey) -> Unit, back: ()
         }
         if (note.isNotBlank()) Note(note, color = Ice)
         Section("Hands-free messages")
-        Note("Try “${LocalStyle.current.phrase}, WhatsApp Alex saying I’m on my way.” For prompts, say “${LocalStyle.current.phrase}, send a WhatsApp message.” Listen to the readback before saying “send it” or “cancel”. Voice sending needs a linked device or an eligible notification. Live audio has no message commands.")
-        if (route != Route.DIRECT) {
-            Detail(Icons.Ear, "Hands-free with Prism", "Detect “${LocalStyle.current.phrase}” on this phone.") { open(HandsFreeKey) }
-        }
+        Note("After your wake phrase, say “WhatsApp Alex saying I’m on my way.” Check the readback, then say “send it” or “cancel”.")
         Group {
             Detail(Icons.People, if (contacts) "Contacts allowed" else "Use contact names",
                 if (contacts) "Names are matched on this phone." else "Optional if you use full phone numbers.") {

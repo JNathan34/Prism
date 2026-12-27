@@ -8,6 +8,9 @@ import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
 import com.macedonga.visor.prism.directGlasses
+import com.macedonga.visor.prism.BatteryNotice
+import com.macedonga.visor.prism.BatteryNotices
+import com.macedonga.visor.prism.batteryNotification
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -15,8 +18,6 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.view.View
-import android.widget.RemoteViews
 import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
 import com.macedonga.visor.MainActivity
@@ -161,15 +162,16 @@ class GlassesService : Service() {
     @Volatile
     private var posted: Notification? = null
 
+    @Inject lateinit var notices: BatteryNotices
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!directGlasses()) {
+        if (!directGlasses() || stoppedByUser) {
             stopSelf()
             return START_NOT_STICKY
         }
         createNotificationChannel(this)
-        running = true
         if (intent?.action == ACTION_STOP_LIVE) {
             live.stop()
             return START_STICKY
@@ -181,21 +183,9 @@ class GlassesService : Service() {
             return START_NOT_STICKY
         }
 
-        val shown = posted ?: notification(Status(getString(R.string.mood_searching), null, false, null, null))
-        // With the microphone type too, Android lets the phone's speech recogniser hear the glasses while Visor is in
-        // the background (a phone language such as Russian). That type can only be taken while Visor is in front, so
-        // from the background the service starts without it, and Visor's screen adds it on its next resume.
-        val withMic = allows(Manifest.permission.RECORD_AUDIO)
-        try {
-            startForeground(
-                NOTIFICATION_ID, shown,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or (if (withMic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0),
-            )
-        } catch (e: Exception) {
-            if (!withMic) throw e
-            startForeground(NOTIFICATION_ID, shown, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        }
-        if (intent?.action == ACTION_HEAR) return START_STICKY
+        val shown = posted ?: batteryNotification(getString(R.string.mood_searching), null, false)
+        // Only the encrypted accessory link. Never claim Android's microphone or call audio.
+        startForeground(NOTIFICATION_ID, shown, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
 
         // One session only: later intents switch pair or retry.
         if (!started) {
@@ -224,19 +214,20 @@ class GlassesService : Service() {
             media.keepOnGlasses = { keepOnGlasses.on.value }
             notifications = scope.launch {
                 var shown: Shown? = null
-                combine(connection.state, liveNow(), outside.glimpse, ::Triple).collect { (state, now, glimpse) ->
-                    // The state changes every few seconds; the notification only when what it says does.
-                    val shows: Shown = now ?: status(state, glimpse)
+                combine(connection.state, liveNow(), outside.glimpse, notices.choice) { state, now, glimpse, prefs ->
+                    // Publish only meaningful changes. Wake/answer events never replace the notification.
+                    state.noGlasses to (now ?: status(state, glimpse, prefs))
+                }.distinctUntilChanged().collect { (noGlasses, shows) ->
                     if (shows != shown) {
                         shown = shows
                         val n = when (shows) {
-                            is Status -> notification(shows)
+                            is Status -> batteryNotification(shows.title, shows.text, shows.actions)
                             is LiveNow -> liveNotification(shows)
                         }
                         posted = n
                         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, n)
                     }
-                    if (state.noGlasses) stopSelf()
+                    if (noGlasses) stopSelf()
                 }
             }
         } else if (intent?.action == ACTION_RECONNECT) {
@@ -277,7 +268,6 @@ class GlassesService : Service() {
     }
 
     override fun onDestroy() {
-        running = false
         // Blocking: a new session must not open while the glasses still hold this one.
         runBlocking {
             // The collector stops first, so nothing is posted once the connection ends.
@@ -326,7 +316,10 @@ class GlassesService : Service() {
         watchingBluetooth = true
         scope.launch {
             connection.state.map { (it.target?.link as? GlassesLink.Bluetooth)?.address }.distinctUntilChanged().collect { address ->
-                if (address != null) keeper.hold(address)
+                if (address != null) {
+                    keeper.hold(address)
+                    com.macedonga.visor.phone.observeCompanions(this@GlassesService, log, address)
+                }
             }
         }
         // Fast while they are open and talking, relaxed while folded.
@@ -379,59 +372,12 @@ class GlassesService : Service() {
         return GlassesTarget(GlassesLink.Bluetooth(address), serial)
     }
 
-    /** The connection notification: the home's word for the pair and the batteries, which [text] spells out for TalkBack. */
-    private data class Status(val title: String, val glasses: Int?, val charging: Boolean, val case: Int?, val text: String?) : Shown
+    private data class Status(val title: String, val text: String?, val actions: Boolean) : Shown
 
-    private fun status(state: GlassesState, glimpse: Glimpse): Status {
+    private fun status(state: GlassesState, glimpse: Glimpse, prefs: BatteryNotice): Status {
         val title = getString(if (state.diagnosis == Diagnosis.EVICTED) R.string.connection_key_refused else moodWords(glimpse.mood))
-        val text = listOfNotNull(
-            glimpse.glasses?.let { getString(if (glimpse.charging) R.string.notify_glasses_charging else R.string.notify_glasses, it) },
-            glimpse.case?.let { getString(R.string.widget_case, it) },
-        ).joinToString(" · ").ifEmpty { null }
-        return Status(title, glimpse.glasses, glimpse.charging, glimpse.case, text)
-    }
-
-    private fun notification(status: Status): Notification =
-        Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle(status.title)
-            .setContentText(status.text)
-            .setShowWhen(false)
-            .setStyle(Notification.DecoratedCustomViewStyle())
-            .setCustomContentView(statusViews(status))
-            .setSmallIcon(R.drawable.ic_stat_visor)
-            .setOngoing(true)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this,
-                    0,
-                    Intent(this, MainActivity::class.java),
-                    PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
-            .build()
-
-    /** The widget's look in the shade: icons and numbers, tinted with the shade's own text colour. */
-    private fun statusViews(status: Status): RemoteViews {
-        val v = RemoteViews(packageName, R.layout.notification_glasses)
-        v.setTextViewText(R.id.title, status.title)
-        val numbers = status.glasses != null || status.case != null
-        v.setViewVisibility(R.id.readouts, if (numbers) View.VISIBLE else View.GONE)
-        if (numbers) {
-            v.setContentDescription(R.id.readouts, status.text)
-            for (icon in listOf(R.id.glasses_icon, R.id.bolt, R.id.case_icon)) {
-                v.setColorStateListAttr(icon, "setImageTintList", android.R.attr.textColorSecondary)
-            }
-            val glasses = if (status.glasses != null) View.VISIBLE else View.GONE
-            v.setViewVisibility(R.id.glasses_icon, glasses)
-            v.setViewVisibility(R.id.glasses, glasses)
-            status.glasses?.let { v.setTextViewText(R.id.glasses, "$it%") }
-            v.setViewVisibility(R.id.bolt, if (status.charging && status.glasses != null) View.VISIBLE else View.GONE)
-            val case = if (status.case != null) View.VISIBLE else View.GONE
-            v.setViewVisibility(R.id.case_icon, case)
-            v.setViewVisibility(R.id.case_level, case)
-            status.case?.let { v.setTextViewText(R.id.case_level, "$it%") }
-        }
-        return v
+        val here = glimpse.here && state.link == LinkState.READY
+        return Status(title, prefs.reading(glimpse.glasses, glimpse.charging, glimpse.case, here), prefs.enabled && prefs.actions)
     }
 
     companion object {
@@ -442,18 +388,6 @@ class GlassesService : Service() {
         const val ACTION_STOP_LIVE = "com.macedonga.visor.action.STOP_LIVE"
         const val ACTION_RECONNECT = "com.macedonga.visor.action.RECONNECT"
         const val ACTION_RELOAD = "com.macedonga.visor.action.RELOAD"
-        /** Only takes the foreground service's microphone type, now that Visor is in front. */
-        const val ACTION_HEAR = "com.macedonga.visor.action.HEAR"
-
-        @Volatile
-        private var running = false
-
-        /** With Visor in front: let the running service hear in the background too. */
-        fun hearInBackground(context: Context) {
-            if (!context.directGlasses() || !running || stoppedByUser || !bluetoothAllowed(context) || !context.allows(Manifest.permission.RECORD_AUDIO)) return
-            runCatching { context.startForegroundService(Intent(context, GlassesService::class.java).setAction(ACTION_HEAR)) }
-        }
-
         const val EXTRA_ADDRESS = "com.macedonga.visor.extra.ADDRESS"
         const val EXTRA_SERIAL = "com.macedonga.visor.extra.SERIAL"
 
@@ -465,6 +399,7 @@ class GlassesService : Service() {
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
                 setShowBadge(false)
+                setSound(null, null)
                 enableVibration(false)
                 enableLights(false)
             }
@@ -481,29 +416,46 @@ class GlassesService : Service() {
         }
 
         /** The person disconnected: Home does not start the service again until a start or reconnect. */
+        fun restorePause(context: Context) {
+            stoppedByUser = context.getSharedPreferences("prism_routing", MODE_PRIVATE).getBoolean("paused", false)
+        }
+
+        private fun pause(context: Context, value: Boolean) {
+            stoppedByUser = value
+            context.getSharedPreferences("prism_routing", MODE_PRIVATE).edit().putBoolean("paused", value).apply()
+        }
+
         @Volatile
         var stoppedByUser = false
             private set
 
         fun start(context: Context, target: GlassesTarget? = null) {
             if (!context.directGlasses() || !bluetoothAllowed(context)) return
-            stoppedByUser = false
+            pause(context, false)
             val intent = Intent(context, GlassesService::class.java)
             if (target != null) (target.link as? GlassesLink.Bluetooth)?.let { intent.putExtra(EXTRA_SERIAL, target.serial).putExtra(EXTRA_ADDRESS, it.address) }
             context.startForegroundService(intent)
         }
 
+        /** Boot and companion callbacks respect a deliberate disconnect, including after process death. */
+        fun resumeIfAllowed(context: Context) {
+            if (stoppedByUser || !context.directGlasses() || !bluetoothAllowed(context)) return
+            runCatching {
+                context.startForegroundService(Intent(context, GlassesService::class.java).setAction(ACTION_RECONNECT))
+            }
+        }
+
         /** Start the service, or have the running one try the glasses again now. */
         fun reconnect(context: Context) {
             if (!context.directGlasses() || !bluetoothAllowed(context)) return
-            stoppedByUser = false
+            pause(context, false)
             context.startForegroundService(Intent(context, GlassesService::class.java).setAction(ACTION_RECONNECT))
         }
 
         /** Start the service, or restart its session so newly restored keys take effect. */
         fun reload(context: Context, target: GlassesTarget? = null) {
             if (!context.directGlasses() || !bluetoothAllowed(context)) return
-            stoppedByUser = false
+            pause(context, false)
             val intent = Intent(context, GlassesService::class.java).setAction(ACTION_RELOAD)
             if (target != null) (target.link as? GlassesLink.Bluetooth)?.let { intent.putExtra(EXTRA_SERIAL, target.serial).putExtra(EXTRA_ADDRESS, it.address) }
             context.startForegroundService(intent)
@@ -517,7 +469,7 @@ class GlassesService : Service() {
         }
 
         fun disconnect(context: Context) {
-            stoppedByUser = true
+            pause(context, true)
             stop(context)
         }
     }

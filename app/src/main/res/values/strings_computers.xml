@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="computers_title">Computers</string>
-    <string name="computers_link">Link a computer</string>
+    <string name="computers_link">Choose QR image</string>
     <string name="computers_get">Get Visor for your computer at visor.macedonga.com/desktop</string>
     <string name="computers_empty_title">Visor on your computer</string>
-    <string name="computers_empty_text">Open Prism on the computer, then read the code it shows.</string>
+    <string name="computers_empty_text">Open Visor on your computer. Save an image of its QR code on this phone and choose it below.</string>
     <string name="computers_ask_title">Link this computer?</string>
     <string name="computers_ask_text">It gets your photos and videos, and can change the glasses\' settings.</string>
     <string name="computers_ask_confirm">Link</string>
@@ -14,7 +14,7 @@
     <string name="computers_unlink">Unlink</string>
     <string name="computers_unlink_title">Unlink %1$s?</string>
     <string name="computers_scan_hint">Point the camera at the code on your computer</string>
-    <string name="computers_other_code">That is not a computer\'s code</string>
+    <string name="computers_other_code">Choose a clear picture of the QR code from Visor on your computer.</string>
     <string name="computers_no_camera">The camera is not available</string>
     <string name="computers_torch">Light</string>
     <string name="computers_camera_denied">Prism needs the camera to read the code.</string>

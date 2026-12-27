@@ -146,12 +146,11 @@ class GlassesCommands @Inject constructor(
     @ApplicationContext context: Context,
     private val store: AssistantConfigStore,
     private val messages: WhatsAppOutbox,
-    private val talk: TalkController,
 ) : SpokenCommands {
     private val switching = VoiceSwitch(store, shortcuts = { Personalisation.read(context).shortcuts(it) })
 
     override fun handles(words: String, reply: Boolean): Boolean =
-        messages.handles(words, reply) || switching.handles(words)
+        messages.handles(words, reply) || switching.handles(words) || instantReply(words) != null
 
     override suspend fun hear(words: String, reply: Boolean, exact: String): String? {
         val message = messages.hear(words, reply, exact)
@@ -160,10 +159,7 @@ class GlassesCommands @Inject constructor(
             return message
         }
         return withContext(Dispatchers.Main.immediate) {
-            if (talk.state.value.active) {
-                switching.clear()
-                "End the active Talk session first."
-            } else switching.hear(words, direct = true, store::useAssistant)
+            switching.hear(words, direct = true, store::useAssistant) ?: instantReply(words)
         }
     }
 

@@ -57,7 +57,7 @@ class WhatsAppOutbox @Inject constructor(
         shown.value = gate.peek()
     }
 
-    // Contact and notification lookups can finish after Bluetooth drops. A closed TalkSession
+    // Contact and notification lookups can finish after Bluetooth drops. A closed voice session
     // cancels its coroutine before clearing the gate. Serialise the final write with that clear so
     // no later connection can inherit a voice prompt or confirmation from an old lookup.
     private suspend inline fun publishIfActive(update: () -> Unit) {

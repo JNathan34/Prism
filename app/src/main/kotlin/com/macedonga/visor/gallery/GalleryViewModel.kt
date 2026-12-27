@@ -6,10 +6,6 @@ import android.graphics.Bitmap
 import android.media.ExifInterface
 import android.net.Uri
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -157,20 +153,11 @@ class GalleryViewModel @Inject constructor(
 fun GalleryRoute(model: GalleryViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val gate = rememberImportGate()
-    // Places: asked for once, from the sheet, until given or put off.
-    val prefs = remember { context.getSharedPreferences("gallery", Context.MODE_PRIVATE) }
-    val (placesOk, allowPlaces) = rememberPlacesAsk()
-    var placesPutOff by remember { mutableStateOf(prefs.getBoolean(PLACES_PUT_OFF, false)) }
+    // The optional location request lives with the other permissions in Prism settings.
     GalleryScreen(
         model,
         GalleryHost(
             gate = gate,
-            askPlaces = !placesOk && !placesPutOff,
-            onPlaces = allowPlaces,
-            onPlacesLater = {
-                placesPutOff = true
-                prefs.edit().putBoolean(PLACES_PUT_OFF, true).apply()
-            },
             share = { items -> model.shareIntent(items)?.let(context::startActivity) },
             openMap = { lat, lon -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon"))) } },
             darkroom = model.darkroom,
@@ -181,8 +168,6 @@ fun GalleryRoute(model: GalleryViewModel = hiltViewModel()) {
         ),
     )
 }
-
-private const val PLACES_PUT_OFF = "places_put_off"
 
 /** A copy small enough to redraw every frame of a gesture. */
 private fun previewOf(bitmap: Bitmap): ImageBitmap {

@@ -6,6 +6,8 @@ import kotlin.concurrent.Volatile
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,7 +28,7 @@ data class WakeWordResult(val success: Boolean, val error: String, val wakeword:
 class CustomWakeWord internal constructor(
     private val send: suspend (Int, ByteArray) -> Boolean,
     // The glasses' mic as a Bluetooth headset, for when they send no audio over the link.
-    private val headset: suspend (Long, (String) -> Unit, (Int) -> Unit) -> ByteArray?,
+    private val headset: (suspend (Long, (String) -> Unit, (Int) -> Unit) -> ByteArray?)?,
     // The phone's Opus decoder for the recordings; throws when it has none.
     private val decoder: () -> OpusDecoder,
 ) {
@@ -35,11 +37,15 @@ class CustomWakeWord internal constructor(
 
     private val _results = MutableSharedFlow<WakeWordResult>(extraBufferCapacity = 4)
 
-    /** Every answer the glasses give, also one that comes after [enroll] stopped waiting. */
+    /** Raw reports for diagnostics. Only [enroll] validates the outstanding request. */
     val results: SharedFlow<WakeWordResult> = _results.asSharedFlow()
 
+    private class Request(val id: String, val phrase: String) {
+        val answer = CompletableDeferred<WakeWordResult>()
+    }
+
     @Volatile
-    private var answer: CompletableDeferred<WakeWordResult>? = null
+    private var request: Request? = null
 
     // Set when the glasses' own stream brought next to no audio in this session.
     @Volatile
@@ -58,6 +64,9 @@ class CustomWakeWord internal constructor(
     @Volatile
     private var take: Take? = null
 
+    /** A sample is being recorded: the stream's audio is its. */
+    internal val recording: Boolean get() = take != null
+
     private val _level = MutableStateFlow(0f)
 
     /** How loud the voice is in the recording under way, 0 to 1; 0 between recordings. */
@@ -75,7 +84,7 @@ class CustomWakeWord internal constructor(
     }
 
     private suspend fun headsetTake(ms: Long): ByteArray? = try {
-        headset(ms, ::note) { peak -> _level.value = (peak / LOUD).coerceIn(0f, 1f) }
+        headset?.invoke(ms, ::note) { peak -> _level.value = (peak / LOUD).coerceIn(0f, 1f) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -93,10 +102,16 @@ class CustomWakeWord internal constructor(
         val started = currentTimeMillis()
         var elapsed = 0L
         try {
-            if (!capture(true, request)) return null
-            withTimeoutOrNull(ms) { t.ended.await() }
-            elapsed = currentTimeMillis() - started
-            capture(false, request)
+            try {
+                if (!capture(true, request)) return null
+                withTimeoutOrNull(ms) { t.ended.await() }
+                elapsed = currentTimeMillis() - started
+            } finally {
+                // The recording must end even if the page is closed or the sample times out.
+                withContext(NonCancellable) {
+                    withTimeoutOrNull(END_MS) { capture(false, request) }
+                }
+            }
             withTimeoutOrNull(END_MS) { t.ended.await() }
         } finally {
             take = null
@@ -105,6 +120,10 @@ class CustomWakeWord internal constructor(
         }
         note("recorded ${t.pcm.size() / BYTES_PER_MS} ms in ${t.packets} packets" + (t.header?.let { ", header $it" } ?: ""))
         // Under half its time in audio is a starved stream, as the Meta app counts it.
+        if (t.pcm.size() / BYTES_PER_MS < elapsed / 2 && headset == null) {
+            note("Too little audio from the glasses. Repeat this sample.")
+            return null
+        }
         if (!starved && t.pcm.size() / BYTES_PER_MS < elapsed / 2) {
             starved = true
             note("the glasses' stream brought next to no audio; the next takes try their headset mic")
@@ -148,11 +167,16 @@ class CustomWakeWord internal constructor(
     /** Send the phrase and its recordings (16 kHz 16-bit mono PCM); the glasses' answer, or null after three minutes. */
     suspend fun enroll(phrase: String, clips: List<ByteArray>): WakeWordResult? {
         val id = Uuid.random().toString()
-        val waiting = CompletableDeferred<WakeWordResult>()
-        answer = waiting
-        if (!send(EV_BATCH_ENROLLMENT, ThriftWriter().str(1, phrase).listOfBinaries(2, clips).str(3, id).done())) return null
-        note("sent \"$phrase\" with ${clips.size} recordings (${clips.sumOf { it.size }} bytes)")
-        return withTimeoutOrNull(ENROLL_MS) { waiting.await() }
+        val waiting = Request(id, phrase)
+        request = waiting
+        try {
+            if (!send(EV_BATCH_ENROLLMENT, ThriftWriter().str(1, phrase).listOfBinaries(2, clips).str(3, id).done())) return null
+            note("sent phrase with ${clips.size} recordings (${clips.sumOf { it.size }} bytes)")
+            return withTimeoutOrNull(ENROLL_MS) { waiting.answer.await() }
+        } finally {
+            // An unsolicited event after a timeout must not complete another session.
+            if (request === waiting) request = null
+        }
     }
 
     /** Delete the enrolled phrase, as the Meta app does: an empty utterance under a new id. The glasses answer with a result. */
@@ -171,8 +195,13 @@ class CustomWakeWord internal constructor(
             transcript = fields[4].asText(),
             enrollmentId = fields[5].asText(),
         )
-        note("${if (result.success) "enrolled \"${result.wakeword}\"" else "refused: ${result.error}"} (heard \"${result.transcript}\")")
-        answer?.complete(result)
+        note("${if (result.success) "enrolled \"${result.wakeword}\"" else "refused: ${result.error}"} (heard ${result.transcript.length} characters)")
+        val waiting = request
+        if (waiting != null) {
+            if (result.enrollmentId.isNotBlank() && result.enrollmentId != waiting.id) return
+            if (result.wakeword.isNotBlank() && !sameWakePhrase(result.wakeword, waiting.phrase)) return
+            waiting.answer.complete(result)
+        }
         _results.tryEmit(result)
     }
 
@@ -202,35 +231,23 @@ class CustomWakeWord internal constructor(
 
 /**
  * The Opus packets in one stream chunk. The AudioStreamer spec names several framings; whichever reads the chunk to
- * its last byte is the one: a 4-byte little-endian length per packet, a big-endian one, the 16-byte record of the
- * assistant's own stream (see [GlassesEars.hear]), or one bare packet.
+ * its last byte is the one: the records of the assistant's own stream ([MicRecords]), a 4-byte little-endian length per
+ * packet, or one bare packet. The records go first: a timed one also reads as one little-endian length and its bytes.
  */
 internal fun packetsOf(chunk: ByteArray): List<ByteArray> {
-    fun lengthPrefixed(little: Boolean): List<ByteArray>? {
-        var at = 0
-        val out = mutableListOf<ByteArray>()
-        while (chunk.size - at >= 5) {
-            val n = if (little) chunk.le32At(at) else chunk.be32At(at)
-            at += 4
-            if (n <= 0 || n > chunk.size - at) return null
-            out += chunk.copyOfRange(at, at + n)
-            at += n
-        }
-        return out.takeIf { at == chunk.size && it.isNotEmpty() }
+    val records = MicRecords()
+    val packets = records.packets(chunk).map { it.opus }
+    if (packets.isNotEmpty() && records.takeOdd() == null) return packets
+    var at = 0
+    val out = mutableListOf<ByteArray>()
+    while (chunk.size - at >= 5) {
+        val n = chunk.le32At(at)
+        at += 4
+        if (n <= 0 || n > chunk.size - at) break
+        out += chunk.copyOfRange(at, at + n)
+        at += n
     }
-    fun records(): List<ByteArray>? {
-        var at = 0
-        val out = mutableListOf<ByteArray>()
-        while (chunk.size - at >= 16) {
-            val n = chunk.be32At(at + 8)
-            at += 16
-            if (n <= 0 || n > chunk.size - at) return null
-            out += chunk.copyOfRange(at, at + n)
-            at += n
-        }
-        return out.takeIf { at == chunk.size && it.isNotEmpty() }
-    }
-    return lengthPrefixed(little = true) ?: lengthPrefixed(little = false) ?: records() ?: listOf(chunk)
+    return if (at == chunk.size && out.isNotEmpty()) out else listOf(chunk)
 }
 
 /**

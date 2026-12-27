@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.macedonga.visor.prism
+import com.macedonga.visor.core.assistant.AssistantPhase
+import com.macedonga.visor.settings.WakeWordModel
+import com.macedonga.visor.settings.WakeStep
+import kotlinx.coroutines.flow.MutableStateFlow
 
 import android.app.Application
 import android.graphics.Bitmap
@@ -32,16 +36,16 @@ import org.robolectric.annotation.LooperMode
 @Config(sdk = [35], application = Application::class, qualifiers = "w412dp-h892dp-port-xhdpi")
 class PrismScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    private var current by mutableStateOf(HomeState(Route.META, null, false, false, null, false, false, false))
+    private var current by mutableStateOf(HomeState())
     private var opened: NavKey? = null
-    private var primary: HomeAction? = null
+    private var dark by mutableStateOf(false)
 
     private fun home(scale: Float = 1f) {
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) {
-                VisorTheme {
-                    PrismHome(current, { opened = it }) { primary = it }
+                VisorTheme(colors = prismColors(dark)) {
+                    PrismHome(current) { opened = it }
                 }
             }
         }
@@ -56,63 +60,10 @@ class PrismScreenTest {
         assertTrue(bitmap.width > 300 && bitmap.height > 300)
     }
 
-    @Test fun oneActionAndNoProviderPickerOnHome() {
-        home()
-        listOf("ChatGPT", "Gemini", "Meta AI", "All assistants", "Voice and speed").forEach {
-            compose.onNodeWithText(it).assertDoesNotExist()
-        }
-        picture("home")
-        compose.onNodeWithText("Set up Prism").assertIsDisplayed().performClick()
-        assertEquals(HomeAction.SETUP, primary)
-        compose.runOnIdle {
-            current = current.copy(route = Route.COMPANION, selected = Provider.CHATGPT, ready = true,
-                calling = true, savedBluetooth = true, connected = true, handsFree = true,
-                automatic = true, phase = VoicePhase.ARMED, permissions = true)
-        }
-        compose.onNodeWithText("Say “Hey Jarvis”").assertIsDisplayed()
-        picture("active")
-        compose.onNodeWithText("Pause listening").assertIsDisplayed().performClick()
-        assertEquals(HomeAction.PAUSE, primary)
-        compose.runOnIdle { current = current.copy(paused = true) }
-        compose.onNodeWithText("Listening paused").assertIsDisplayed()
-        compose.onNodeWithText("Resume listening").assertIsDisplayed().performClick()
-        assertEquals(HomeAction.RESUME, primary)
-        compose.runOnIdle {
-            current = current.copy(calling = false, handsFree = false, automatic = false, phase = VoicePhase.IDLE, paused = false)
-        }
-        compose.onNodeWithText("WhatsApp").performClick()
-        assertEquals(MessagesKey, opened)
-        compose.onNodeWithContentDescription("Settings").performClick()
-        assertEquals(OptionsKey, opened)
-        compose.runOnIdle { current = current.copy(route = Route.DIRECT, connected = true, battery = 82L, hasPair = true) }
-        compose.onNodeWithText("82%").assertIsDisplayed()
-        compose.onNodeWithText("Glasses").performClick()
-        assertEquals(com.macedonga.visor.HomeKey, opened)
-        picture("direct-fixture")
-    }
-
-    @Test fun phoneGeminiHomeShowsTheExistingPhoneWakePhraseAndNoPrismListeningControls() {
-        current = current.copy(route = Route.PHONE_GEMINI, selected = Provider.GEMINI, ready = true,
-            savedBluetooth = true, connected = true, permissions = true, launcher = true)
-        home()
-        compose.onNodeWithText("Say “Hey Google”").assertIsDisplayed()
-        compose.onNodeWithText("Pause listening").assertDoesNotExist()
-        picture("gemini-phone")
-        compose.onNodeWithText("Open Gemini").assertIsDisplayed().performClick()
-        assertEquals(HomeAction.GEMINI, primary)
-        compose.runOnIdle { current = current.copy(launcher = false) }
-        compose.onNodeWithText("Gemini settings").performClick()
-        assertEquals(HomeAction.GOOGLE_SETTINGS, primary)
-        compose.runOnIdle { current = current.copy(connected = false) }
-        compose.onNodeWithText("Waiting for glasses").assertIsDisplayed()
-        compose.onNodeWithText("Check connection").performClick()
-        assertEquals(HomeAction.DEVICE, primary)
-    }
-
     @Test @Config(qualifiers = "w375dp-h730dp-port-xhdpi")
     fun compactScreen() {
         home()
-        compose.onNodeWithText("Set up Prism").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Set up glasses").performScrollTo().assertIsDisplayed()
         picture("compact")
     }
 
@@ -120,8 +71,8 @@ class PrismScreenTest {
     fun landscape() {
         home()
         compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
-        compose.onNodeWithText("Set up Prism").performScrollTo().assertIsDisplayed().performClick()
-        assertEquals(HomeAction.SETUP, primary)
+        compose.onNodeWithText("Set up glasses").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(DevicesKey, opened)
         picture("landscape")
     }
 
@@ -129,8 +80,8 @@ class PrismScreenTest {
     fun largeType() {
         home(2f)
         compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
-        compose.onNodeWithText("Set up Prism").performScrollTo().assertIsDisplayed().performClick()
-        assertEquals(HomeAction.SETUP, primary)
+        compose.onNodeWithText("Set up glasses").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(DevicesKey, opened)
         compose.onNodeWithText("WhatsApp").assertIsDisplayed()
         picture("large-type")
     }
@@ -138,55 +89,149 @@ class PrismScreenTest {
     @Test @Config(qualifiers = "w850dp-h1250dp-port-mdpi")
     fun tablet() {
         home()
-        compose.onNodeWithText("Set up Prism").assertIsDisplayed()
+        compose.onNodeWithText("Set up glasses").assertIsDisplayed()
         picture("tablet")
     }
 
-    @Test fun handsFreeShowsWhichPhraseArmsTheNextTurn() {
-        var state by mutableStateOf(VoiceState(VoicePhase.ARMED, device = "Wayfarer", wake = WakeDuration.MANUAL, automatic = true))
-        var interrupted = false
-        var stopped = false
-        compose.setContent {
-            VisorTheme {
-                HandsFreePanel(state, "ChatGPT", "Iris", false, {}, {}, {}, { interrupted = true }, { stopped = true })
-            }
-        }
+    private val active = HomeState(
+        hasPair = true, direct = true, connected = true, allowed = true,
+        enabled = true, configured = true, phase = AssistantPhase.LISTENING, selected = Provider.GEMINI,
+        battery = 82, case = 65, custom = true, name = "Hey Jarvis", wakeEnabled = true, assistantEnabled = true,
+    )
+
+    @Test fun trainedGlassesReturnToGeminiInBothThemes() {
+        current = active
+        home()
         compose.onNodeWithText("Say “Hey Jarvis”").assertIsDisplayed()
-        compose.onNodeWithText("Ready · Phone mic").assertIsDisplayed()
-        compose.onNodeWithText("Phone mic level").assertDoesNotExist()
-        compose.onNodeWithText("Interrupt").assertDoesNotExist()
-        compose.onNodeWithText("End session").assertDoesNotExist()
-        compose.onNodeWithText("Pause").assertIsDisplayed()
-        picture("armed-fixture")
-        compose.runOnIdle { state = state.copy(phase = VoicePhase.LOOKING, heard = "What am I looking at?") }
-        compose.onNodeWithText("Looking through your glasses…").assertIsDisplayed()
-        compose.onNodeWithText("Interrupt").performClick()
-        assertTrue(interrupted)
-        compose.runOnIdle { state = state.copy(phase = VoicePhase.ARMED, wake = WakeDuration.TEST, automatic = false, heard = "") }
-        compose.onNodeWithText("Offline test").assertIsDisplayed()
-        compose.onNodeWithText("Phone mic level").assertIsDisplayed()
-        compose.runOnIdle { state = state.copy(firstSoundMs = 222, level = 47) }
-        compose.onNodeWithText("Reply sent to Wayfarer.", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Finish test").performScrollTo().performClick()
-        assertTrue(stopped)
-        compose.runOnIdle { state = state.copy(wake = WakeDuration.HOUR) }
-        compose.onNodeWithText("Stop listening").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("End session").assertDoesNotExist()
+        compose.onNodeWithText("Gemini is ready on your glasses.").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Glasses 82%").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Case 65%").assertIsDisplayed()
+        compose.onNodeWithText("Change assistant").assertDoesNotExist()
+        compose.onNodeWithText("ChatGPT").assertDoesNotExist()
+        picture("home-light")
+        compose.runOnIdle { dark = true }
+        picture("home-dark")
+        compose.onNodeWithText("Say “Hey Jarvis”").performClick()
+        assertEquals(WakeKey, opened)
+        compose.runOnIdle { current = active.copy(custom = false) }
+        compose.onNodeWithText("Say “Hey Meta”").assertIsDisplayed()
+        compose.runOnIdle { current = active.copy(custom = true, name = null) }
+        compose.onNodeWithText("Your wake phrase is on").assertIsDisplayed()
+        compose.onNodeWithText("Say “Hey Meta”").assertDoesNotExist()
     }
 
-    @Test fun voiceControls() {
-        var muted = false
-        var ended = false
+    @Test fun setupNeverLooksConnectedAndDoesNotAdvertiseOtherHeadsets() {
+        home()
+        compose.onNodeWithText("Set up glasses").assertIsDisplayed().performClick()
+        assertEquals(DevicesKey, opened)
+        compose.onNodeWithText("Connected").assertDoesNotExist()
+        compose.onNodeWithText("Connected for media").assertDoesNotExist()
+        compose.onNodeWithText("WhatsApp").assertIsDisplayed()
+        compose.onNodeWithText("Glasses").assertIsDisplayed()
+        compose.onNodeWithText("Gallery").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Settings").performClick()
+        assertEquals(OptionsKey, opened)
+        compose.runOnIdle { dark = true }
+        picture("launch-dark")
+    }
+
+    @Test fun onlyAnApprovedRegisteredSessionShouldRecommendAWakePhrase() {
+        assertEquals(VoiceHubKey, active.copy(configured = false).prompt().page)
+        assertEquals(WakeKey, active.copy(custom = false, wakeEnabled = false).prompt().page)
+        assertEquals(WakeKey, active.copy(assistantEnabled = false).prompt().page)
+        assertEquals(VoiceHubKey, active.copy(enabled = false).prompt().page)
+        assertEquals(VoiceHubKey, active.copy(phase = AssistantPhase.WAITING).prompt().page)
+        assertEquals(DevicesKey, active.copy(connected = false).prompt().page)
+        assertEquals(DevicesKey, active.copy(direct = false).prompt().page)
+        assertEquals(DevicesKey, active.copy(rejected = true).prompt().page)
+        assertEquals("Say “Hey Jarvis”", active.copy(wakeEnabled = false).prompt().title)
+        val separate = active.copy(separateServer = true)
+        assertEquals("Custom phrase uses a different server", separate.prompt().title)
+        assertEquals(WakeKey, separate.prompt().page)
+        assertEquals("Say “Hey Meta”", separate.copy(custom = false).prompt().title)
+        assertEquals(true, activeCustomPhrase(true, null, true, false))
+        assertEquals(false, activeCustomPhrase(true, "false", true, false))
+        assertNull(activeCustomPhrase(false, "true", null, false))
+    }
+
+    @Test @Config(qualifiers = "w320dp-h620dp-port-xhdpi")
+    fun narrowConnectedLayout() {
+        current = active
+        home()
+        compose.onNodeWithText("Say “Hey Jarvis”").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
+        compose.onNodeWithText("WhatsApp").assertIsDisplayed()
+        picture("compact-ready")
+    }
+
+    @Test fun wakeOptionsDoNotReplaceAReportedPhraseOnEntryAndDisableWritesWhileBusy() {
+        var restoring = 0
+        var trainings = 0
+        var saving by mutableStateOf(false)
+        current = active.copy(tone = true)
         compose.setContent {
-            VisorTheme {
-                ConversationScreen("Gemini Live", VoiceState(VoicePhase.LISTENING, true, "Wayfarer"), false,
-                    {}, { muted = true }, {}, { ended = true }, {})
+            VisorTheme(colors = prismColors(false)) {
+                Page("Wake phrase", {}) {
+                    WakeOptions(current, "Hey Jarvis", saving, enable = { fail("assistant was enabled") },
+                        train = { trainings++ }, change = { _, _ -> fail("unsolicited write") }, restore = { restoring++ })
+                }
             }
         }
-        compose.onNodeWithText("Listening").assertIsDisplayed()
-        picture("talk-fixture")
-        compose.onNodeWithText("Mute").performClick()
-        compose.onNodeWithText("End session").performClick()
-        assertTrue(muted && ended)
+        compose.onNodeWithText("Last wake").assertIsDisplayed()
+        compose.onNodeWithText("Switch to Hey Meta").assertIsDisplayed()
+        compose.onNodeWithText("Train a different phrase").assertIsEnabled()
+        assertEquals(0, restoring)
+        assertEquals(0, trainings)
+        picture("wake")
+        compose.runOnIdle { saving = true }
+        compose.onNodeWithText("Train a different phrase").assertIsNotEnabled()
+        compose.onNodeWithText("Switch to Hey Meta").performClick()
+        compose.runOnIdle { assertEquals(0, restoring); saving = false }
+        compose.onNodeWithText("Switch to Hey Meta").performClick()
+        compose.runOnIdle { assertEquals(1, restoring); current = active.copy(custom = false) }
+        compose.onNodeWithText("Use “Hey Jarvis”").assertIsDisplayed()
+        compose.onNodeWithText("Train a custom phrase").performClick()
+        compose.runOnIdle { assertEquals(1, trainings) }
+    }
+
+    @Test fun trainOnePhraseWithThreeRecordingsAndReleaseOnBack() {
+        var closed = false
+        var leaving = false
+        val fake = object : WakeWordModel {
+            override val enrolled = MutableStateFlow<String?>(null)
+            override val phase = MutableStateFlow(AssistantPhase.LISTENING)
+            override val level = MutableStateFlow(.68f)
+            override val step = MutableStateFlow<WakeStep>(WakeStep.Phrase)
+            override val phrase = MutableStateFlow("")
+            override fun enter() {}
+            override fun leave() { leaving = true }
+            override fun turnOff() = error("Never disable an existing wake on entry")
+            override fun setPhrase(text: String) { phrase.value = text }
+            override fun begin() { step.value = WakeStep.Take(0) }
+            override fun record() {
+                val n = 1 + (step.value as WakeStep.Take).index
+                step.value = if (n == 3) WakeStep.Enrolling else WakeStep.Take(n)
+            }
+            override fun retry() { step.value = WakeStep.Phrase }
+        }
+        var show by mutableStateOf(true)
+        compose.setContent {
+            VisorTheme(colors = prismColors(true)) {
+                if (show) TrainPhrase(fake, null, false, "en_US", {}) { closed = true; show = false }
+            }
+        }
+        compose.onNodeWithText("Hey Jarvis").assertIsDisplayed()
+        compose.onNodeWithText("Start training").performClick()
+        assertEquals("Hey Jarvis", fake.phrase.value)
+        for (n in 1..3) {
+            compose.onNodeWithText("Sample $n of 3").assertIsDisplayed()
+            if (n == 2) picture("wake-training")
+            compose.onNodeWithText("Record").performClick()
+        }
+        compose.onNodeWithText("Phrase learned").assertDoesNotExist()
+        compose.runOnIdle { fake.step.value = WakeStep.Enrolled("Hey Jarvis") }
+        compose.onNodeWithText("Phrase learned").assertIsDisplayed()
+        compose.onNodeWithText("Done").performClick()
+        compose.runOnIdle { assertTrue(closed && leaving) }
     }
 }

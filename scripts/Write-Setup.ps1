@@ -40,32 +40,32 @@ $samples = foreach ($v in $voices.Keys) {
     $wav = Get-InlineAsset "app/build/voice-samples/Prism-$v.wav"
     '<section class="voice"><strong>' + $v + '</strong><span>' + $voices[$v] + '</span>' +
         '<audio aria-label="Preview ' + $v + '" controls preload="none" src="data:audio/wav;base64,' +
-        $wav + '">Use the preview in Prism to hear ' + $v + '.</audio></section>'
+        $wav + '">Use “Test my voice” on the glasses to hear ' + $v + '.</audio></section>'
 }
 $body = (ConvertFrom-Markdown -Path (Join-Path $root 'docs/SETUP.md')).Html
-$body = $body.Substring($body.IndexOf('<h2 id="pair-the-glasses"'))
+$body = $body.Substring($body.IndexOf('</h1>') + 5)
 function Add-PrismSection([string]$Content, [string]$Heading, [string]$Before) {
     $index = $Content.IndexOf('<h2 id="' + $Heading + '"')
     if ($index -lt 0) { throw "Missing section $Heading" }
     $Content.Insert($index, $Before)
 }
 
-$heroShots = (Get-PrismFigure 'gemini-phone' 'Home with phone Gemini') + (Get-PrismFigure 'gemini' 'Choose how Gemini answers')
-$setup = (Get-PrismFigure 'settings' 'Open Settings, then Assistant') + (Get-PrismFigure 'permissions' 'Start with Bluetooth')
-$google = (Get-PrismFigure 'gemini-settings' 'Google handles your wake phrase') + (Get-PrismFigure 'gemini-camera' 'Review camera access')
-$monitor = (Get-PrismFigure 'armed-fixture' 'Listening for the wake phrase') + (Get-PrismFigure 'auto-standby' 'Disconnected, mic off')
-$wake = (Get-PrismFigure 'wake' 'Choose a wake name') + (Get-PrismFigure 'auto-setup' 'Enable auto-listening')
-$camera = (Get-PrismFigure 'glasses' 'Glasses settings') + (Get-PrismFigure 'glasses-camera' 'Check camera access')
-$personal = (Get-PrismFigure 'customise' 'Choose a look') + (Get-PrismFigure 'buttons' 'Pick your four buttons')
-$body = Add-PrismSection $body 'phone-gemini' ('<div class="shots">' + $setup + '</div>')
-$body = Add-PrismSection $body 'gemini-in-prism' ('<div class="shots">' + $google + '</div>')
-$body = Add-PrismSection $body 'listen-on-connect' ('<div class="shots">' + $wake + '</div>')
-$body = Add-PrismSection $body 'check-the-voice' ('<div class="shots">' + $monitor + '</div>')
-$body = Add-PrismSection $body 'choose-a-voice' ('<div class="shots">' + $camera + '</div>')
-$body = Add-PrismSection $body 'make-it-yours' ('<h3>Try the six voices</h3>' +
-    '<p>These previews were generated on a computer with the same voice model and settings as Prism. Each says “Hi, I&rsquo;m [name]. I&rsquo;m ready when you are. What shall we do today?” You can also try them with your glasses on in Prism.</p>' +
+$heroShots = (Get-PrismFigure 'home-light' 'Light') + (Get-PrismFigure 'home-dark' 'Dark')
+$setup = (Get-PrismFigure 'pairing' 'Set up glasses') + (Get-PrismFigure 'transfer' 'Choose a local backup')
+$google = (Get-PrismFigure 'assistant' 'Open Assistant') + (Get-PrismFigure 'gemini' 'Connect Gemini')
+$wake = (Get-PrismFigure 'wake' 'Check the last wake') + (Get-PrismFigure 'wake-training' 'Teach a new phrase')
+$access = (Get-PrismFigure 'settings' 'Open Settings') + (Get-PrismFigure 'permissions' 'Enable Auto-reconnect')
+$camera = (Get-PrismFigure 'vision' 'Visual questions') + (Get-PrismFigure 'voice' 'Voice and speed')
+$personal = (Get-PrismFigure 'notifications' 'Battery and quick buttons') + (Get-PrismFigure 'appearance' 'Theme and finish')
+$body = Add-PrismSection $body 'connect-gemini' ('<div class="shots">' + $setup + '</div>')
+$body = Add-PrismSection $body 'use-hey-jarvis' ('<div class="shots">' + $google + '</div>')
+$body = Add-PrismSection $body 'keep-it-hands-free' ('<div class="shots">' + $wake + '</div>')
+$body = Add-PrismSection $body 'ask-about-your-view' ('<div class="shots">' + $access + '</div>')
+$body = Add-PrismSection $body 'battery-and-appearance' ('<div class="shots">' + $camera + '</div>' +
+    '<h3 id="samples">Listen to the six voices</h3>' +
+    '<p>These local previews use the same model as Prism. Each voice says “Hi, I&rsquo;m [name]. I&rsquo;m ready when you are. What shall we do today?” The audio player here uses this browser&rsquo;s playback device. In Prism, replies go to your glasses.</p>' +
     '<div class="samples">' + ($samples -join '') + '</div>')
-$body = Add-PrismSection $body 'assistants-and-billing' ('<div class="shots">' + $personal + '</div>')
+$body = Add-PrismSection $body 'other-assistants' ('<div class="shots">' + $personal + '</div>')
 
 [xml]$icon = Get-Content -LiteralPath (Join-Path $root 'app/src/main/res/drawable/ic_launcher_foreground.xml') -Raw
 $mark = foreach ($line in $icon.vector.group.path) {
@@ -82,7 +82,7 @@ $template = @'
 <meta name="referrer" content="no-referrer">
 <title>Prism __VERSION__ · Setup and voice samples</title>
 <style>
-:root{color-scheme:dark;--bg:#0a0b10;--ink:#f7f8fc;--body:#c8cbd6;--line:#2b2c36;--ice:#a7caff;--mint:#a4ceff;--surface:#161820;--soft:#a9aabb}
+:root{color-scheme:dark;--bg:#0a0b10;--ink:#f7f8fc;--body:#c8cbd6;--line:#2b2c36;--ice:#a7caff;--mint:#7ae5c3;--surface:#161820;--soft:#a9aabb}
 *{box-sizing:border-box}
 html{font:16px/1.58 system-ui,-apple-system,"Segoe UI",sans-serif;scroll-padding-top:1.4rem}
 body{margin:0;background:var(--bg);color:var(--body);overflow-wrap:anywhere}
@@ -139,24 +139,24 @@ footer{border-top:1px solid var(--line);border-bottom:0;margin-top:2.5rem}
 <section class="hero">
 <div>
 <div class="kicker">RAY-BAN META &nbsp; · &nbsp; WAYFARER GEN 2</div>
-<h1>Gemini and your<br>Wayfarers</h1>
-<p>Keep “Hey Google” on your S24 Ultra, or set up Prism to answer questions about what you see.</p>
+<h1>Hey Jarvis,<br>what am I looking at?</h1>
+<p>Ask your glasses and hear Gemini answer while your phone stays in your pocket.</p>
 <ol class="steps">
-<li>Install Prism and choose your glasses in Samsung’s <strong>Media output</strong>.</li>
-<li>Open <strong>Settings → Assistant → Gemini</strong> in Prism.</li>
-<li>Choose <strong>Use phone Gemini</strong>. Say <strong>“Hey Google”</strong> near your phone. Your existing account handles the rest.</li>
+<li>Open Prism. If needed, <a href="#pair-the-glasses">bring your pairing from Visor</a> and allow Auto-reconnect.</li>
+<li>Open <strong>Settings → Assistant</strong> and <a href="#connect-gemini">connect Gemini</a> with your own Google AI Studio key.</li>
+<li>Try the phrase your glasses already know. Check <a href="#use-hey-jarvis">Wake phrase</a> before recording a new one.</li>
 </ol>
-<p class="note"><strong>For hands-free photos</strong>, follow <a href="#gemini-in-prism">Gemini in Prism</a>. You’ll need a Google AI Studio key and a linked glasses camera. The frames control the indicator light.</p>
+<p class="note"><strong>Already connected?</strong> <a href="#samples">Listen to the voices</a> or <a href="#battery-and-appearance">set up battery status</a>.</p>
 </div>
 <div class="shots">__HOME__</div>
 </section>
 <article>
 <nav aria-label="Setup topics">
-<a href="#pair-the-glasses">Pair glasses</a><a href="#phone-gemini">Phone Gemini</a><a href="#gemini-in-prism">Gemini in Prism</a><a href="#say-hey-jarvis-to-chatgpt">ChatGPT</a><a href="#listen-on-connect">Auto-start</a><a href="#check-the-voice">Voice help</a><a href="#glasses-camera">Camera</a><a href="#choose-a-voice">Listen to voices</a><a href="#make-it-yours">Customise</a><a href="#assistants-and-billing">Assistants</a><a href="#whatsapp">WhatsApp</a><a href="#optional-direct-control">Direct control</a>
+<a href="#pair-the-glasses">Pair glasses</a><a href="#connect-gemini">Gemini</a><a href="#use-hey-jarvis">Hey Jarvis</a><a href="#keep-it-hands-free">Auto-reconnect</a><a href="#ask-about-your-view">Camera</a><a href="#choose-a-voice">Voice samples</a><a href="#battery-and-appearance">Battery and theme</a><a href="#other-assistants">Assistants</a><a href="#whatsapp">WhatsApp</a><a href="#if-something-goes-wrong">Help</a>
 </nav>
 __BODY__
 </article>
-<footer><span>Prism __VERSION__ &nbsp; · &nbsp; Android test screens with simulated connections</span><a href="#top">Back to top ↑</a></footer>
+<footer><span>Prism __VERSION__ &nbsp; · &nbsp; Android test renders with simulated connection, wake and battery data</span><a href="#top">Back to top ↑</a></footer>
 </main>
 </body>
 </html>

@@ -36,7 +36,7 @@ try {
     if (-not $UseExistingBuild) {
         & (Join-Path $PSScriptRoot 'Prepare-Voice.ps1')
         & (Join-Path $PSScriptRoot 'Build-WhatsApp.ps1') -Abi 'arm64-v8a'
-        & .\gradlew.bat :app:testDebugUnitTest :app:assembleRelease --console=plain --max-workers=3
+        & .\gradlew.bat :core:assistant:testAndroidHostTest :app:testDebugUnitTest :app:assembleRelease --console=plain --max-workers=3
         if ($LASTEXITCODE) { throw 'Android build or tests failed.' }
     }
     $metadata = Get-Content -LiteralPath 'app\build\outputs\apk\release\output-metadata.json' -Raw | ConvertFrom-Json
@@ -85,16 +85,23 @@ try {
             ($identity -match '^application-debuggable') -or -not ($identity -match "^native-code: 'arm64-v8a'\s*$")) {
         throw 'Unexpected package, debug mode or ABI.'
     }
+    # Verify the merged package, including requests contributed by dependencies.
+    $manifest = & $aapt dump xmltree --file AndroidManifest.xml $apk
+    if ($LASTEXITCODE -or -not ($manifest -match 'GlassesService')) { throw 'Missing direct controller service.' }
+    if ($manifest -match 'android\.permission\.(RECORD_AUDIO|CAMERA|MODIFY_AUDIO_SETTINGS|FOREGROUND_SERVICE_MICROPHONE)\b|TalkService|GlassesPhotoProvider|com\.meta\.wearable') {
+        throw 'This build must use the glasses for voice and camera.'
+    }
     $identity | Where-Object { $_ -match '^(package:|native-code:|minSdkVersion:|targetSdkVersion:|launchable-activity:|application-label:)' }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [IO.Compression.ZipFile]::OpenRead($apk)
     try {
+        if ($zip.Entries.FullName -match '^assets/voice/(wake/|keywords\.txt|name-pieces\.tsv)|/libdatax_jni_local\.so$') {
+            throw 'Unexpected phone wake or Wearables DAT files in APK.'
+        }
         foreach ($required in @('lib/arm64-v8a/libprismwa.so', 'assets/licenses/agpl-3.0.txt',
                 'assets/licenses/inter-ofl.txt', 'assets/licenses/linked-device.txt', 'assets/licenses/voice.txt',
-                'lib/arm64-v8a/libsherpa-onnx-jni.so', 'assets/voice/keywords.txt', 'assets/voice/silero_vad.onnx',
-                'assets/voice/name-pieces.tsv', 'assets/licenses/meta-wearables.txt', 'lib/arm64-v8a/libdatax_jni_local.so',
-                'assets/voice/wake/encoder.onnx', 'assets/voice/wake/decoder.onnx', 'assets/voice/wake/joiner.onnx',
-                'assets/voice/wake/tokens.txt', 'assets/voice/english/encoder.onnx', 'assets/voice/english/decoder.onnx',
+                'lib/arm64-v8a/libsherpa-onnx-jni.so', 'assets/voice/silero_vad.onnx',
+                'assets/voice/english/encoder.onnx', 'assets/voice/english/decoder.onnx',
                 'assets/voice/english/joiner.onnx', 'assets/voice/english/tokens.txt',
                 'assets/licenses/supertonic.txt', 'assets/licenses/brands.txt',
                 'assets/speech/duration_predictor.int8.onnx', 'assets/speech/text_encoder.int8.onnx',

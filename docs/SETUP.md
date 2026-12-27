@@ -1,159 +1,109 @@
-# Prism 0.6.0 on the Galaxy S24 Ultra
+# Prism 0.7.0 for Wayfarer Gen 2
 
-**Already using Gemini on your phone?** Open **Settings → Assistant → Gemini → Use phone Gemini**. Keep your existing Google account and Voice Match. Choose the Wayfarers in Samsung’s **Media output** and say **“Hey Google”** near the phone.
-
-**Want to ask about your view by voice?** Use [Gemini in Prism](#gemini-in-prism) or [ChatGPT](#say-hey-jarvis-to-chatgpt) with an authorised glasses camera. Voice-only setup works on activated glasses without that camera link.
+Install [Prism for ARM64 Android](https://github.com/JNathan34/Prism/releases/download/v0.7.0/Prism-0.7.0.apk) from the private release. On your S24 Ultra, open the APK from Downloads. If Android asks, allow installation for the app opening this file. You can turn that permission off again afterwards. Choose **Update** over your current Prism installation to keep your saved data.
 
 ## Pair the glasses
 
-1. Install **Prism-0.6.0.apk** over your signed Prism to keep your settings. Open Prism once after updating. If you were already using 0.5.0, check the existing connection before pairing again.
-2. On Home, tap **Set up Prism**, **Link glasses** or **Continue setup**. You can also open **Settings → Setup & permissions**. Allow **Nearby devices** for Bluetooth. The microphone stays off.
-3. Tap **Find my glasses**. If the glasses are already paired, put them on and select them under **Connected for media**. Keep your existing pairing.
-4. For a new pairing, put the powered glasses in the open charging case. Hold the button on the back for about five seconds until the light flashes blue. Tap **Search nearby**, select the pair, accept Android’s request and put the glasses on.
-5. In **Settings → Connections → Bluetooth**, tap the gear beside the glasses and enable **Audio**. From Samsung’s quick panel, choose **Media output** and select the glasses alone. Use Media volume for replies. Keep the Calls setting as you prefer for real calls.
+**Already see Connected in Prism?** Skip to [Connect Gemini](#connect-gemini). If you have a saved pair and the glasses are disconnected, open **Settings → My glasses** and tap **Connect glasses**.
 
-Brand-new glasses may need [Ray-Ban’s activation flow](https://www.ray-ban.com/usa/v/how-to-set-up-ray-ban-meta-glasses) first. **Forget in Prism** clears Prism’s preference and automatic listening approval and keeps the phone’s Bluetooth pairing.
+If Prism says **Set up glasses**, it needs the controller pairing. An entry in Samsung’s Bluetooth settings only establishes the media connection. Keep your existing bond and leave the glasses paired throughout the transfer.
 
-## Phone Gemini
+1. **Find your backup.** If you already have an encrypted Android Visor backup with **Include keys and accounts** enabled, go to step 3. Allow only the person who owns the glasses to handle that file.
+2. **Make one if needed.** Install the [upstream Visor Android release](https://github.com/macedonga/visor/releases), connect the glasses and check that Visor can read their settings. Choose the correct pair if you have more than one. In Visor settings open **Back up and restore**. Turn on **Include keys and accounts**, create a passphrase and save the encrypted backup locally. If asked to reset a device, stop and make sure you have a safe copy of your photos and pairing before doing anything destructive.
+3. **Stop the previous controller.** In Samsung **Settings → Apps → Visor**, tap **Force stop**. Keep the Meta AI controller closed too. Leave Bluetooth on. Avoid unlinking or resetting the frames.
+4. **Import in Prism.** Tap **Set up glasses → Import pairing → Choose encrypted backup**. Enter the passphrase and tap **Review pairing**. Check the pair and tap **Save pairing**. Prism reads the backup on your phone and saves only the selected glasses pairing.
+5. **Connect.** Continue to **Permissions**, grant **Nearby devices**, approve **Auto-reconnect** for your glasses and tap **Connect glasses**. If you want battery updates, also allow **Notifications**. Open the arms and keep the glasses nearby.
 
-1. Tap the gear on Home, then **Assistant → Gemini → Use phone Gemini**. This ends any Prism voice session and switches off Prism auto-listening. Prism keeps your other saved accounts.
-2. On the S24, keep Gemini as your Google assistant and **Hey Google & Voice Match** enabled. Select your glasses in **Media output**. If the phone is locked, Google may require you to unlock it.
-3. Say **“Hey Google, what’s the weather?”** near the S24. Your existing Gemini app handles listening, account access and replies. **Open Gemini** launches the installed app. If there’s no separate launcher, use **Gemini settings** to check your phone’s assistant.
-4. For a picture, see [Glasses camera](#glasses-camera). This option needs you to review and share the photo yourself.
+After a successful transfer, Visor can stay closed. Protect your backup like a password. Store a recovery copy securely and remove any temporary copy from Downloads and the recycle bin. Never send the file, its passphrase or an API key to anyone.
 
-No Prism microphone access, API key or second Google sign-in is needed for this option. Google controls [Bluetooth voice and supported accessory features](https://support.google.com/gemini/answer/15456140?hl=en). Pairing through Prism lets it show the saved connection. It cannot install Gemini on the frames or move Voice Match onto them. The [glasses firmware controls the light](https://github.com/facebook/meta-wearables-dat-ios/discussions/170).
+**Why this step exists.** The [public controller source](https://github.com/macedonga/visor#build-from-source) omits private first-pairing credentials. This build can reuse a valid owner pairing. It cannot create one from a media bond, activate unregistered frames, repair a revoked identity or install Meta firmware. Only one controller should be connected at a time.
 
-## Gemini in Prism
+## Connect Gemini
 
-Choose this option for spoken questions about what you see. Google AI Studio uses separate [API keys](https://ai.google.dev/gemini-api/docs/api-key) and [pricing](https://ai.google.dev/gemini-api/docs/pricing). The Gemini app and its chat history stay separate.
+1. In **Settings → Assistant**, choose **Connect Gemini**. If a different assistant is selected, tap **Change assistant → Gemini**.
+2. Tap **Open Google AI Studio**. Sign in to Google on [Google’s page](https://aistudio.google.com/apikey) and create a personal Gemini API key in a project you control. Check the project’s usage limits and billing.
+3. Paste the key into Prism and tap **Save connection**. Leave the model choice on its default for a quick start. Review the sharing request and allow it if you want Prism to send your questions to Google.
+4. **Check connection** asks Google for the model list. It sends no prompt, recording or photo. Tap **Use on glasses**. If a separate custom phrase server was already active, choose **Use Gemini for every wake phrase** to turn it off. If you declined earlier, open the account and tap **Review sharing permission**.
 
-1. Open **Settings → Assistant → Gemini → Set up with an API key**. If you have already saved one, choose **Use Gemini in Prism** or **Manage Gemini key**.
-2. **Open Google AI Studio** takes you to Google. Create or choose your own key. Paste it into Prism’s **API key** field and tap **Save connection**. Prism uses [Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite) by default. Existing model choices stay saved.
-3. Review what goes to Google. **Not now** leaves sharing off. You can return to **Review sharing permission** later. Saving a key doesn’t test it or send a photo.
-4. Tap **Continue setup**, or open **Settings → Hands-free**. Select your glasses if needed, allow the phone microphone and notifications, and tap **Enable auto-listening**. Say **“Hey Jarvis, can you hear me?”** near your phone. This short check works offline. Try a general question to check Google access.
-5. Link [Glasses camera](#glasses-camera) separately for Gemini. Say **“Hey Jarvis, what am I looking at?”** One fresh photo goes with this question.
+The [Gemini API](https://ai.google.dev/gemini-api/docs/api-key) uses its own credentials and quotas. Signing in to the phone’s Gemini app does not supply an API key. API charges may apply. To revoke the key, delete it in Google AI Studio.
 
-## Say “Hey Jarvis” to ChatGPT
+After setup, normal questions go directly to the provider in the background. Prism never invokes the phone’s assistant panel or asks to be your default assistant. You can leave Gemini or Bixby assigned to the phone. Saying the phone’s own wake phrase can still bring up its panel.
 
-1. Open **Settings → Assistant → ChatGPT → Sign in with ChatGPT**. Approve eligible plan sharing in the browser, then return to Prism and review question sharing.
-2. Choose **Continue setup**. Allow the phone mic and notifications. Try **Test “Hey Jarvis” offline** with the glasses connected or go straight to **Enable auto-listening**.
-3. Say **“Hey Jarvis, tell me an interesting fact.”** Say the name before each new question. You can speak in one breath or pause for the tone.
-4. To change the name, use **Settings → Wake phrase**. Choose **Hey Jarvis**, **Hey Meta**, **Hey Prism** or a custom English name. “Hey Meta” can trigger the glasses’ own assistant at the same time.
+## Use Hey Jarvis
 
-## Listen on connect
+**Try the existing phrase before you train anything.** Put on the frames, say “Hey Jarvis”, wait for the familiar cue and ask “What time is it?” If you hear a reply, test Gemini with “Why is the sky blue?”
 
-For **Gemini in Prism**, **ChatGPT** and other Prism assistants, you can lock the phone or swipe Prism out of Recents. Keep the voice notification enabled. The phone listens for the phrase locally while the saved pair is connected for media. **Taking the glasses off can leave Bluetooth connected and the phone mic listening.** Pause or disconnect for privacy.
+A custom wake phrase is trained on supported glasses. It can remain there after Visor is uninstalled. The light is controlled by the firmware. A light alone confirms neither the active Android controller nor which AI answered.
 
-| When this happens | What to expect |
-| --- | --- |
-| The saved glasses connect for media | Prism checks the connection and starts local wake detection on the phone. Idle listening takes no audio focus. |
-| The pair disconnects | Recording and replies stop. Pending confirmations clear. **Waiting for glasses** appears. The next connection starts a fresh conversation. |
-| A real call starts or another app mutes recording | Prism releases the mic and checks again when the phone is available. |
-| Sign-in or sharing needs attention | The mic stays off. Review **Settings → Assistant**. |
-| You lose internet | The wake detector, offline test, time, date and “Can you hear me?” can still work when configured. Ask online questions again later. |
-| You tap **Pause** | Monitoring stays paused across reconnects until you choose **Resume**. |
-| You choose **Turn off auto-listening** | Monitoring ends. Tap **Enable auto-listening** to start again. |
+Open **Settings → Wake phrase** while connected. Prism shows the setting read from the glasses and, when the firmware supplies it, the last reported wake. An unknown custom phrase can still work. Try the phrase you remember. If it already works, leave it alone.
 
-**After a reboot, app update or system stop**, look for the mic-off notification and tap **Resume listening** if offered. [Android restricts background microphone starts](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start). A boot or Bluetooth broadcast alone cannot start recording in Prism. If there is no prompt or the app was force-stopped, open Prism once. A previously enabled, unpaused monitor can resume when Prism is visible.
+### Teach a new phrase
 
-**Battery and music.** Background wake detection uses phone battery. Music may dip while Prism replies. If Samsung suspends Prism, open **Settings → Setup & permissions → All permissions → Background activity** and choose **Battery → Unrestricted** in App info. Check [Samsung’s sleeping app settings](https://www.samsung.com/us/support/answer/ANS10003442/) if needed. Names vary by One UI version.
+1. Make sure the assistant is connected and voice is enabled on the glasses. If the firmware requires US English, use the language link on the training screen.
+2. Tap **Train a custom phrase** or **Train a different phrase**. A successful replacement changes the custom phrase stored on the frames. “Hey Meta” is the built-in choice.
+3. Enter a short phrase such as **Hey Jarvis**. Tap **Start training**. Keep the glasses on, tap **Record** and say the phrase once in your normal voice. Repeat for a total of three samples.
+4. Wait for **Phrase learned**, then tap **Done**. Training can take up to three minutes. Retry a missed sample in a quiet place. If your firmware supplies no microphone stream, training stops.
 
-## Check the voice
+To go back, choose **Switch to Hey Meta**. If you previously set up an alternate server just for custom phrases, tap **Separate assistant for custom phrases** to use your selected assistant for both. You can switch it back under **Settings → Assistant**. Prism keeps those server settings until you change or clear the address.
 
-- For **phone Gemini**, check your S24’s Voice Match settings, unlock the phone and check its media output. Prism leaves the wake word to Google.
-- For **Prism hands-free**, if the wake phrase does nothing, check the notification for the chosen name. Keep the S24 near you and uncovered. Try the offline test in a quiet room. Try a preset if your custom name sounds like ordinary speech.
-- If you hear a different assistant, keep “Hey Jarvis” selected so the firmware wake phrase stays separate. Use **Hands-free** for wake detection. **Talk** and **Live** are manually started conversations.
-- If Prism hears you but you hear nothing, end any real call. Select only the glasses in **Media output** and check **Media volume**. Run a preview under **Voice and speed**. A preview during active auto-listening uses the saved pair.
-- If the offline reply works but your provider fails, check internet access and the selected assistant. If no speakable answer arrives within 15 seconds of asking the provider, Prism cancels the request. Ask again with your wake phrase. There’s no automatic replay. Review **Settings → Assistant** if the message mentions sign-in, model access or limits.
+## Keep it hands-free
 
-## Glasses camera
+From **Settings → Permissions**, allow **Nearby devices** and complete **Auto-reconnect** for your saved glasses. Once connected, Prism keeps a quiet device service running. You can lock the phone, leave the app and put the phone away. The frames listen for their wake phrase. The phone processes a request when the glasses send it.
 
-Bluetooth media only provides audio. For an automatic answer about your view you need **Gemini in Prism** or **ChatGPT** and a camera connection. The phone camera, your gallery and previous captures are never substitutes for a current view.
+- On a lost connection Prism ends that turn and waits for your pair. Your phone microphone, speaker and an unrelated Bluetooth headset are never fallback routes for the assistant. Your other apps keep their own normal media output.
+- **Settings → My glasses → Disconnect** deliberately pauses automatic reconnection. Use **Connect glasses** once to resume. To pause only the assistant, use its switch in **Settings → Assistant**.
+- Android can delay background work. After a restart, unlock the phone once so the saved credentials are available. If you force stop Prism, open it again. If Samsung puts Prism to sleep, review **Settings → Apps → Prism → Battery** and your sleeping apps list.
+- The assistant does not place a call or hold the Bluetooth call profile open. Explicit actions that need another app, such as opening a draft or directions, can still bring that app forward.
 
-### Link a camera alongside Bluetooth
+## Ask about your view
 
-1. Pair your Wayfarers with Meta AI. This test build uses [Meta’s Android toolkit](https://github.com/meta/meta-wearables-dat-android). In Meta AI settings, open **App info**, tap the app version five times and enable **Developer Mode** if available. Meta may require account verification.
-2. Select your assistant in Prism, then open **Settings → Glasses camera → Link with Meta AI**. Approve Prism in Meta AI and allow camera access. Without access you can keep using voice. [Direct control](#optional-direct-control) is a separate option for people with an existing pairing backup.
-3. Choose the **same pair** for Bluetooth audio and camera. Check the recipient shown before approving. If you change between ChatGPT, Gemini and preview, you must select the camera again to replace that approval. An existing 0.5.0 camera link is for ChatGPT only.
-4. To remove access, open **Glasses camera → Turn off glasses camera**. To remove the toolkit link too, use **Unlink from Meta AI** while linked.
+In **Settings → Assistant → Visual questions**, turn **Visual questions** on. Say “Hey Jarvis, what am I looking at?” while wearing the glasses. Keep looking at the subject until the glasses capture it. Keep camera indicators unobstructed and respect other people’s privacy.
 
-### Ask hands-free
+The regular setting captures a photo when needed. If your old configuration has **Every question includes a photo**, tap that row to return to capture on request. With Gemini or ChatGPT, the fast visual path uses one fresh photo and your question. It does not attach saved Gallery media or earlier conversations. A missing capture cannot be replaced by a phone photo. If the glasses cannot supply it, reconnect the frames and ask again.
 
-With Prism auto-listening on, say **“Hey Jarvis, what am I looking at?”** A visual request opens a short [still-photo session](https://github.com/meta/meta-wearables-dat-android/blob/main/plugins/mwdat-android/skills/camera-capture/SKILL.md). Prism sends one fresh photo and your question to the approved assistant without a video stream, other photos, personal instructions or prior chat. Keep the glasses connected. If the connection drops or access changes, ask again for a new photo.
-
-### Share with the phone app
-
-To share a picture with **phone Gemini**, use the Meta AI camera link above. Tap **Take a glasses photo**. You can **Discard photo** or **Share with Gemini**. If the app has no compatible image handler, tap **Share photo…** and choose Gemini if listed. Ask your question there. “Hey Google” alone cannot trigger the Ray-Ban camera. To put a shortcut on Home, choose **Settings → Customise Prism → Bottom buttons → Camera**.
-
-An unshared preview expires after one minute or when you leave the page. On sharing, Prism gives Android temporary read access for up to 90 seconds. The receiving app can keep its own copy. Check the image before sharing and respect other people’s privacy.
+**Gallery** shows saved photos and videos even when disconnected. Connect the frames and allow **Nearby Wi-Fi** for imports. Grant **Local network** if Android requests it. The gallery plays previews silently and preserves the audio in the original video. **Live view** is a separate, manually opened camera view for framing and recording.
 
 ## Choose a voice
 
-For Prism voice, open **Settings → Voice and speed**. Phone Gemini uses Google’s own voice settings. Press play to preview a voice. Tap its name to use it. Adjust speaking speed from 80% to 125%. Turn on **Separate voice for ChatGPT** or the selected provider to give it its own sound. Turn that switch off to follow the shared default again.
+Open **Settings → Assistant → Voice and speed**. Choose Iris, Jasper, June, Hazel, Ellis or Max and adjust speed from 80% to 125%. Turn on the per-assistant option for a separate preference. Say “Hey Jarvis, test my voice” to hear the choice through the frames.
 
-Iris and Jasper have British voices. June, Hazel, Ellis and Max have American voices. English Hands-free and standard English Talk use these on-device AI voices. See **Voice model terms** in Prism for [Supertonic 3’s use restrictions](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE). Live audio has separate provider voices.
+The six English voices run locally on the phone. Prism sends the spoken audio back over the glasses connection. **Built-in voice** selects the firmware voice where available. Other languages and voice-engine recovery can use the phone’s installed speech synthesiser to prepare audio for the frames.
 
-## Make it yours
+## Battery and appearance
 
-Open **Settings → Customise Prism**. Pick a colour and give your glasses a display name. In Prism voice mode, you can also change listening tones and add instructions such as “Keep it brief and use British English.” Tap **Save changes**.
+In **Settings → Notifications**, turn **Battery status** on or off and select **Glasses and case**, **Glasses only** or **Case only**. **Quick buttons** opens Gallery or My glasses. Unknown values stay blank. The case may report only occasionally. When disconnected, readings marked **Last seen** are historical.
 
-Choose **Bottom buttons** to put Glasses, Gallery, WhatsApp, Chats, Camera, Talk, Assistants, Voice or Setup in any of the four positions. Tap a position and choose the feature. Selecting one already on the bar swaps positions. These changes save immediately. **Restore original buttons** brings back the default four. Features you remove from the bar stay in Settings.
+Turning off battery details removes the levels and buttons. Android still requires the running device service to post a notice. **Android notification settings** opens its channel so you can hide it where supported. [Android may still show an active service in its task manager](https://developer.android.com/develop/ui/views/notifications/notification-permission).
 
-## Assistants and billing
+**Settings → Appearance** controls System, Light and Dark modes, the finish and your Home buttons. **Settings → Advanced → All glasses settings** opens the detailed controls supported by the frames.
 
-Open **Settings → Assistant**. Tap **More assistants** for the full list. Select your account, enter a key if needed and tap **Save connection**. Use **Advanced settings** to select the model or language. Decide which assistants can receive your questions. You can return to the previous assistant if you leave setup unfinished.
+## Other assistants
 
-- **ChatGPT** uses [OpenAI’s sign-in for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source/sign-in). Eligible usage can share limits with Codex. The plan, models and allowance depend on OpenAI. Check [Usage](https://chatgpt.com/settings/usage) if denied or capped. Your ChatGPT conversations stay separate.
-- **Meta AI** uses the [Meta Model API](https://dev.meta.ai/docs/authentication) with a developer key for Muse. Picking it keeps you in Prism. It provides no access to a consumer Meta AI account or the original glasses controller.
-- **Phone Gemini** keeps your existing sign-in. **Gemini in Prism** uses a Google AI Studio key. **Claude** uses an Anthropic API key. **Grok** uses an xAI key. **OpenAI API**, **Groq** and **OpenRouter** each use their own keys. API charges are separate from consumer subscriptions.
-- **Custom server** needs an OpenAI-compatible API base URL and model ID. Use HTTPS, which is required when sending a key. A local endpoint can require Android’s local network permission.
+Open **Settings → Assistant → Change assistant**. Accounts, model support and charges depend on the provider. Allow only providers you trust. Configure a provider before asking Prism to switch to it by voice.
 
-Enter keys only in the app’s account fields. **Get an API key** opens the provider’s own site. Never paste keys into chat, bug reports or the repository.
+- **ChatGPT** uses a secure browser return to Prism. Eligible [OpenAI plan sharing](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) may share an allowance with Codex. This is separate from the OpenAI API. Availability depends on your account.
+- **Meta AI** uses a [Meta Model API key](https://dev.meta.ai/docs/authentication). It does not restore the consumer Meta assistant, account or WhatsApp integration on the frames.
+- **Claude**, **Grok**, **OpenAI API**, **Groq** and **OpenRouter** use their own credentials. **Custom server** needs a compatible base URL and model ID. Use HTTPS for keys.
+- Try “Which assistant am I using?” or “Switch to Gemini.” Listen for the proposed switch and confirm or cancel it. An approved connection is required first.
 
-### Switch by voice
-
-Ask **“Hey Jarvis, which assistant am I using?”** or **“Hey Jarvis, list my shortcuts.”** Say **“Hey Jarvis, switch to Gemini”** or **“Hey Jarvis, switch to assistant two.”** Set the four numbers under **Settings → Customise Prism → Voice shortcuts**. Say “list my shortcuts” to check the order. The spoken Gemini shortcut selects the API connection. Configure the target account and approve sharing first. Listen for the name and say **“Confirm switch”** or **“Cancel”** without another wake phrase. Respond promptly. Hands-free waits up to 12 seconds after speaking and the switch request expires after 25 seconds. A switch clears recent conversation context.
-
-### Talk and Live
-
-End auto-listening before starting another session. Open **Settings → More features → Talk and Live**. **Talk** lets you chat without saying the wake phrase. Choose the glasses or **Phone** for replies. Both use the phone microphone. English recognition runs locally. Other languages may use networked Android speech services. Standard Talk ends after 90 seconds idle or 15 minutes total. Response timing excludes recognition and headset playback delay.
-
-**Live** is off by default. When started manually, it streams phone microphone audio to supported models, including Gemini, OpenAI API and Grok. Choose the live model and voice in advanced settings. API charges may apply. Live does not execute local WhatsApp or assistant-switch commands.
-
-For a timed alternative, open **Settings → More features → Timed listening**. Choose a duration or **Start from Quick Settings**. The optional Talk tile can stop an active session, including auto-listening.
-
-### What you share
-
-Wake detection uses a short rolling buffer in phone memory. English speech recognition and voice rendering work offline. General questions, reply instructions and up to five recent exchanges go to the approved provider as text. For a visual question, an explicitly linked glasses camera can share one photo with the approved ChatGPT or Gemini service. Prism Hands-free sends neither continuous audio nor a video stream to that service. Live audio and optional direct-control features work differently. Anyone close enough to be heard could issue a command. Pause for private conversations.
+Review conversation history, instructions and optional audio sharing in **Settings → Assistant** and **Advanced → Assistant tools**. Network providers can receive your question and any enabled context. Avoid sending sensitive information. Visual questions can be disabled independently of the camera shutter.
 
 ## WhatsApp
 
-For the stock integration, stop Prism’s session, turn Meta’s wake phrase back on and use the WhatsApp link in Meta AI. Prism cannot use Meta’s private account link. Choose one of the following for messages during a Prism session.
+The original Meta WhatsApp link belongs to its controller. Prism keeps its own options under **WhatsApp** or **Settings → Advanced → WhatsApp**. A draft opens in WhatsApp for you to send. Notification replies require notification access and an eligible recent conversation. Contact lookup requires Contacts permission.
 
-| Method | Setup | What happens |
-| --- | --- | --- |
-| Official draft | Install WhatsApp or WhatsApp Business. Allow contacts only for name lookup. | Use **WhatsApp** in Prism, review a recipient and text, then open the draft. Tap **Send** in WhatsApp. |
-| Notification reply | Grant Android notification access only if comfortable. This permission can expose notifications from other apps. | With one matching reply-capable notification, say “Reply to Alex on WhatsApp saying I'm on my way.” Verify the readback and say “send it” or “cancel”. |
-| Optional linked device | Use **WhatsApp → Link my WhatsApp** and review the warning. | Sends one-to-one text from your own linked number after confirmation. No separate server or Cody account is required. |
+The optional linked-device feature uses [Whatsmeow](https://github.com/tulir/whatsmeow), an unofficial client with access to linked account data. Read the warning before linking. Review the proposed recipient and message before confirming any send. Revoke unneeded links in WhatsApp’s **Linked devices**.
 
-**The linked device is unofficial.** It uses [Whatsmeow](https://github.com/tulir/whatsmeow). A linked device can receive account data and act as you. [WhatsApp may restrict the use of unofficial clients](https://faq.whatsapp.com/378279804439436). Leave this option off if you want only the official app.
+## If something goes wrong
 
-To opt in, enter your own full phone number starting with + and the country code. Request a code in Prism. In WhatsApp, open **Linked devices → Link a device → Link with phone number instead**. Enter only the code you requested yourself. Never give a code to another person. The library identifies the client as **Chrome (Android)**. Check the new entry yourself.
+| What you notice | What to try |
+| --- | --- |
+| The light comes on but there is silence | Check **Connected**, then **Settings → Wake phrase**. Check the active assistant, voice switch, language and account. Try “Test my voice” before an online question. |
+| Hey Meta stopped working | Try the custom phrase already on the glasses. Use **Switch to Hey Meta** if you want the built-in phrase back. |
+| The phone shows Ask Gemini | Use the glasses’ phrase. Check Android’s own Voice Match and headset shortcuts separately. Prism does not take over those settings. |
+| Google rejects the key or model | Open **Assistant → Gemini**, check sharing permission and **Check connection**. Verify that the key, project and selected model are available to your account. Check your quota before retrying. |
+| No photo arrives | Close Live view, finish imports, check the glasses camera setting and try again with the frames connected. |
+| The pairing is refused | Close other controllers. Verify that the original pairing still works in its source app before preparing a fresh backup. Avoid factory resets as a first step. |
+| The glasses do not reconnect | Check Nearby devices, Auto-reconnect, Bluetooth, manual disconnect and Samsung’s battery settings. Open **Advanced → Diagnostics** for the current connection. |
 
-Open **Settings → Setup & permissions → All permissions → Optional permissions** for Contacts or notification access. Allow Contacts only for name lookup. Save the full phone number with its country code for the most reliable match.
-
-For a step-by-step message, say **“Hey Jarvis, send a WhatsApp message.”** Wait for the name prompt, then the message prompt. For a single request, try **“Hey Jarvis, WhatsApp Alex saying I'm on my way.”** If multiple contacts match, use the exact name or an international number. Listen to the recipient, number ending and message. Wait for the tone in Hands-free. Say **“send it”** only when correct. Hands-free waits up to 12 seconds for a reply after the readback, then cancels. No extra wake phrase is needed. The underlying voice draft expires after 45 seconds including playback time. For an unclear command, repeat it from the beginning with the wake phrase. An official-app or manually composed draft lasts two minutes. Confirmation is tied to its source, draft and destination. A model's answer cannot authorise a send. Check WhatsApp before repeating an uncertain send. An accepted send does not establish delivery.
-
-Use **Unlink device** to ask WhatsApp to sign out. Also check **Linked devices** in WhatsApp and revoke the entry there if necessary. **Forget local session** removes only the local data. Revoke the entry before clearing Prism's data or uninstalling.
-
-## Optional direct control
-
-The physical capture button works independently of Prism’s Bluetooth voice. Bluetooth alone does not provide a camera feed, new media imports or the original Meta WhatsApp link. For the firmware assistant, turn off Prism listening and re-enable the stock wake phrase in Meta’s settings. Picking **Meta AI** in Prism only changes the model.
-
-If you already have a password-protected Visor Android backup of your own working controller pairing, you can try direct control. [Visor documents a single active controller](https://github.com/macedonga/visor/blob/5a0525f2fbf21a1f806d998bfa961c0c296efa41/README.md#L182). The public source omits proprietary initial enrolment credentials. Direct control can disrupt another session and may require pairing again.
-
-1. Finish imports and test your assistant first. Keep your existing recovery options. You can skip this entire section for Bluetooth voice.
-2. Open **Glasses → Direct control → Import pairing backup**. Select the encrypted backup made with **Include keys and accounts**. Keep it and its passphrase private. Tap **Review pairing**, check the serial ending, then **Save pairing**. Prism keeps only the active glasses pairing. Your logins, other devices and provider keys stay as they are. Remove temporary copies of sensitive backups when finished.
-3. Close competing controller sessions. Choose **Connect directly → Continue** and review the requested access. Check the connection before trying **Camera and live view** or **Photos and videos**. Follow local recording rules and respect people’s privacy.
-4. To ask about your view in direct mode, choose **Gemini in Prism** with a key or **ChatGPT** and turn on **Glasses camera → Visual questions**. Say **“Hey Meta, what am I looking at?”** with the glasses’ own wake phrase enabled. A visual request needs a new photo. Video, photo imports and other direct features have separate history settings.
-5. To return, end active sessions, let imports finish and open **Settings → Glasses → Direct control → Return to Bluetooth**. Review your hands-free setup. If you also use Meta AI, check its original pairing and WhatsApp link. Avoid a factory reset as a troubleshooting shortcut.
+Use the [private release](https://github.com/JNathan34/Prism/releases/tag/v0.7.0) for the APK, matching source, checksums and illustrated guide. Don’t share backups, account keys, pairing identifiers or personal photos in a bug report.

@@ -1,40 +1,47 @@
-# Prism for Android
+<div align="center">
 
-A personal companion for Ray-Ban Meta Wayfarer Gen 2 (RW4012) on the Samsung Galaxy S24 Ultra. Home shows the glasses, their connection and one next action. Choose your assistant in **Settings → Assistant**.
+# Prism
 
-**[Download the latest signed APK](https://github.com/JNathan34/Prism/releases/latest)** · [Set up Prism](docs/SETUP.md) · [Build](docs/BUILD.md) · [Tests and privacy](docs/TESTING.md) · [Credits](docs/THIRD-PARTY.md)
+**An Android companion for Ray-Ban Meta Wayfarer Gen 2**
 
-<img src="docs/images/gemini-phone.png" alt="Prism home with connected Wayfarers and the phone’s Hey Google wake phrase" width="248"> <img src="docs/images/settings.png" alt="Settings with assistant and glasses options" width="248"> <img src="docs/images/gemini.png" alt="Choices for the existing Gemini app or API access" width="248">
+Keep your phone in your pocket. Use the phrase your glasses know, ask about what you see, and hear the answer through the frames.
 
-Android screens rendered with simulated connections. This personal test build needs Android 12 or later and an ARM64 device. Install 0.6.0 over a signed Prism installation to keep your settings.
+[**Download Prism 0.7.0**](https://github.com/JNathan34/Prism/releases/download/v0.7.0/Prism-0.7.0.apk) &nbsp; · &nbsp; [Set up your glasses](docs/SETUP.md) &nbsp; · &nbsp; [Release and voice samples](https://github.com/JNathan34/Prism/releases/tag/v0.7.0)
 
-## Use Gemini
+<img width="245" src="docs/images/home-light.png" alt="Light Home with Wayfarers and one wake prompt"> <img width="245" src="docs/images/wake-training.png" alt="Recording the second of three Hey Jarvis samples"> <img width="245" src="docs/images/home-dark.png" alt="Dark Home showing glasses and case battery levels">
 
-| If you want to… | Choose | How it works |
-| --- | --- | --- |
-| Use the account already signed in on your phone | **Gemini → Use phone Gemini** | Say **“Hey Google”** near your S24 with Voice Match enabled. Select the glasses in Samsung’s **Media output**. Google handles the voice session. Prism stops its listener and needs no API key. |
-| Ask about what you see without touching the phone | **Gemini → Set up with an API key** | Use a [Google AI Studio key](https://aistudio.google.com/apikey), allow question sharing and enable auto-listening. Link the [glasses camera](docs/SETUP.md#glasses-camera), then say **“Hey Jarvis, what am I looking at?”** API charges may apply. |
+<sub>Android UI test renders. The connection, training progress, wake phrase and battery readings above are simulated.</sub>
 
-Prism leaves your phone’s default assistant alone. Google’s [headphone controls](https://support.google.com/gemini/answer/15456140?hl=en) depend on the accessory. A Google account can’t install Gemini on these frames or replace their built-in wake phrase. [The glasses firmware controls the indicator](https://github.com/facebook/meta-wearables-dat-ios/discussions/170).
+</div>
 
-## Camera access
+## Start with your glasses
 
-Bluetooth media carries sound. In this build the camera link needs Meta AI, Developer Mode and approval for the same glasses through [Meta’s Android toolkit](https://github.com/meta/meta-wearables-dat-android). With activated glasses, basic Bluetooth voice works without this link.
+Prism uses [Visor’s controller](https://github.com/macedonga/visor) to talk directly to the frames. The glasses detect the wake phrase. Prism handles the question in the background and returns speech over the same link. There is no phone microphone permission, call audio session or Gemini app launch for an assistant turn.
 
-- **Gemini in Prism and ChatGPT** each require their own approval. An explicit visual question sends one fresh glasses photo with that question. Prism skips the phone camera, gallery, previous images and conversation history.
-- **Phone Gemini** lets you take and review a photo through the approved camera link. Tap **Share with Gemini** if available, or choose a recipient in Android’s share panel. Ask your question in the receiving app.
-- **[Direct control](docs/SETUP.md#optional-direct-control)** can use an existing encrypted controller pairing backup. It may displace the other controller. [Visor’s public source](https://github.com/macedonga/visor#build-from-source) omits the initial enrolment credentials. This APK contains none.
+1. **Connect once.** Install the ARM64 APK on Android 12 or later. An existing direct Prism pairing carries over. Otherwise use **Set up glasses → Import pairing** and your encrypted Visor backup. [Make a backup](docs/SETUP.md#pair-the-glasses) if you need one.
+2. **Choose Gemini.** In **Settings → Assistant**, connect a [Google AI Studio key](https://aistudio.google.com/apikey), review sharing and tap **Use on glasses**. Your phone’s default assistant stays as it is. Gemini API usage has its own limits and possible charges.
+3. **Try the phrase the frames already recognise.** Say “Hey Jarvis, what time is it?” Then try “Hey Jarvis, what am I looking at?” If the frames still use “Hey Meta”, use that instead or open **Settings → Wake phrase** to train another phrase on supported firmware.
+
+> **First pairing** · A Bluetooth media pairing alone cannot unlock the microphones or camera. The [public Visor source](https://github.com/macedonga/visor#build-from-source) omits private first-pairing credentials. With no saved controller or backup, you need a one-time setup in the [official Android release of Visor](https://github.com/macedonga/visor/releases). Keep only one controller running. The official Meta AI app is unnecessary for the imported connection.
 
 ## Make it yours
 
-<img src="docs/images/active.png" alt="Listening for Hey Jarvis" width="248"> <img src="docs/images/customise.png" alt="Custom colours, name and controls" width="248"> <img src="docs/images/buttons.png" alt="Choose the four bottom buttons" width="248">
+<div align="center">
+<img width="235" src="docs/images/settings-dark.png" alt="Eight Settings rows in dark mode"> <img width="235" src="docs/images/voice.png" alt="Local voice choices and pace"> <img width="235" src="docs/images/notifications.png" alt="Choose frames, case or both for Android battery status">
+</div>
 
-- **Setup & permissions** walks through Bluetooth first. **All permissions** keeps optional access together.
-- **Hands-free** listens for the wake phrase on the phone while the saved headset is connected. Prism uses media playback and leaves call audio alone. Pause from Home or the notification. Removing the glasses may leave Bluetooth connected. Android may require a tap after reboot.
-- **Customise Prism** changes the colour, glasses name and four bottom buttons. Add **Camera** for quick access. With Prism voice you can also change the wake name, preview six voices and switch assistants by voice.
-- **Assistant** includes [ChatGPT sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) for eligible plans, Gemini, [Meta’s model API](https://dev.meta.ai/docs/authentication), Claude, Grok, OpenAI API, Groq, OpenRouter and compatible servers.
-- **[WhatsApp](docs/SETUP.md#whatsapp)** opens a draft for review by default. The linked-device option uses an unofficial client.
+| In Settings | What you can change |
+| --- | --- |
+| **Assistant** | Select Gemini, ChatGPT, another supported provider or a compatible server. Choose a voice, set the pace and decide whether to allow visual questions. |
+| **Wake phrase** | Check the last wake the frames reported, train a phrase with three samples or switch back to Hey Meta. Availability depends on firmware and language. |
+| **Notifications** | Show glasses, case or both, add shortcuts to Gallery and Glasses, or turn battery details off. Android controls the underlying service notice. |
+| **Appearance** | Follow the phone theme or choose light or dark. Customise the finish and the four Home buttons. |
+| **Permissions** | Grant nearby access, enable automatic reconnection and review optional permissions together. |
 
-Samsung audio routing, real account requests, background reliability and physical capture still need [handset checks](docs/TESTING.md#on-device-checks).
+## What reaches the AI
 
-Prism is an independent [AGPL v3](LICENSE) fork of [Visor](https://github.com/macedonga/visor). It is unaffiliated with Meta, Ray-Ban, WhatsApp and the model providers. Keep the matching source archive, licences and notices with any copy of the APK. The package ID is `uk.plexpoint.prism`.
+For a supported visual request, Prism waits for a fresh photo from the glasses. The fast Gemini and ChatGPT visual paths send the approved provider one image and the question. A missing picture ends that request. Prism never substitutes a phone photo or an old Gallery item. The six bundled English voices run locally. Provider answers need a network connection.
+
+The application is an independent Android project. Hardware behaviour depends on your firmware, ownership state and Android background restrictions. [Verification notes](docs/TESTING.md) distinguish host and simulated tests from tests that still need a physical pair.
+
+[All screens](docs/SCREENS.md) · [Setup and troubleshooting](docs/SETUP.md) · [Build and sign](docs/BUILD.md) · [Acknowledgements](docs/THIRD-PARTY.md) · [GNU AGPL v3](LICENSE)

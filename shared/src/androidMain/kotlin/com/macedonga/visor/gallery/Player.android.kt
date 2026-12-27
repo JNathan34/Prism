@@ -61,7 +61,10 @@ actual fun rememberPlayback(source: ClipSource?, autoplay: Boolean): Playback {
                 playback.playing = false
                 playback.positionMs = playback.durationMs
             }
-            runCatching { player.prepareAsync() }
+            runCatching {
+                player.setVolume(0f, 0f)
+                player.prepareAsync()
+            }
         }
         onDispose {
             playback.player = null
@@ -81,6 +84,7 @@ actual fun rememberPlayback(source: ClipSource?, autoplay: Boolean): Playback {
 
 private fun open(context: Context, source: ClipSource): MediaPlayer? {
     val player = MediaPlayer()
+    // The gallery never diverts audio to a saved headset or phone speaker. Keep the original file intact.
     val uri = Uri.parse(source.uri)
     return runCatching {
         if (source.clipBytes > 0) {

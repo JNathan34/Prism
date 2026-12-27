@@ -296,9 +296,13 @@ class Brain(
     }
 
     /** This explicit glasses request has no action tools, earlier photos or model-supplied camera calls. */
-    internal suspend fun describe(question: String, jpeg: ByteArray, permitted: () -> Boolean): Reply {
-        return Reply(QuickVoice(store, chatGpt as? VoicePlan).describe(question, jpeg, permitted) { })
-    }
+    internal suspend fun describe(
+        question: String, jpeg: ByteArray, permitted: () -> Boolean, delta: (String) -> Unit = {},
+    ): Reply = Reply(QuickVoice(store, chatGpt as? VoicePlan).describe(question, jpeg, permitted, delta))
+
+    internal suspend fun quickAnswer(
+        question: String, history: List<Exchange>, permitted: () -> Boolean, delta: (String) -> Unit,
+    ): Reply = Reply(QuickVoice(store, chatGpt as? VoicePlan).direct(question, history, permitted, delta))
 
     private fun ready(): AssistantConfig =
         config().also { check(it.hasModel) { "no API key is set" } }.also(::cleared)

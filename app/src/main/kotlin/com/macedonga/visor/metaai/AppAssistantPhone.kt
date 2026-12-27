@@ -18,12 +18,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.macedonga.visor.core.media.localNetworkAllowed
 import com.macedonga.visor.settings.Need
 import com.macedonga.visor.prism.LocalPermissionRequests
-import com.macedonga.visor.settings.rememberOnResume
 import com.macedonga.visor.ui.copy
 import com.macedonga.visor.ui.paste
 import java.io.File
 
-/** The assistant's pages on Android: Custom Tabs, the clipboard, the share sheet, the permissions and the speech recogniser. */
+/** The assistant's pages on Android: Custom Tabs, the clipboard, the share sheet, local network access and a text-only composer. */
 class AppAssistantPhone(private val context: Context) : AssistantPhone {
 
     override fun browse(url: String) {
@@ -56,23 +55,16 @@ class AppAssistantPhone(private val context: Context) : AssistantPhone {
     override fun language(): String = LocalConfiguration.current.locales[0].toLanguageTag()
 
     @Composable
-    override fun composerMic(onRefused: () -> Unit): Access {
-        val access = LocalPermissionRequests.current
-        var allowed by rememberOnResume { Need.MIC.granted(context) }
-        return Access(allowed) {
-            access.request(Need.MIC) { ok -> allowed = ok; if (!ok) onRefused() }
-        }
-    }
+    override fun composerMic(onRefused: () -> Unit): Access = Access(false) {}
+
+    override val supportsPhoneMic = false
 
     @Composable
-    override fun settingsMic(): Access = composerMic {}
+    override fun settingsMic(): Access = Access(false) {}
 
+    // A wake-word training session records on the frames. Android audio access is never needed.
     @Composable
-    override fun askMicThen(then: () -> Unit): () -> Unit {
-        val next by rememberUpdatedState(then)
-        val access = LocalPermissionRequests.current
-        return { if (Need.MIC.granted(context)) next() else access.request(Need.MIC) { if (it) next() } }
-    }
+    override fun askMicThen(then: () -> Unit): () -> Unit = then
 
     @Composable
     override fun localNetwork(onGranted: () -> Unit): Access {
@@ -95,7 +87,7 @@ class AppAssistantPhone(private val context: Context) : AssistantPhone {
     override suspend fun reachesLocalNetwork(url: String): Boolean = com.macedonga.visor.settings.reachesLocalNetwork(url)
 
     @Composable
-    override fun rememberEars(listener: HeldEars.Listener): HeldEars = remember { PhoneEars(context, listener) }
+    override fun rememberEars(listener: HeldEars.Listener): HeldEars? = null
 }
 
 /** The assistant's pages under [content] run on this phone. */
