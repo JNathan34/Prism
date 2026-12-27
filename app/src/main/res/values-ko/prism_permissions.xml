@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prism_local_network">로컬 네트워크</string>
+    <string name="prism_local_network_why">Wi-Fi를 통해 컴퓨터나 AI 서버에 연결합니다.</string>
+    <string name="prism_phone_camera">휴대전화 카메라</string>
+    <string name="prism_phone_camera_why">코드를 스캔하여 컴퓨터를 Prism에 연결합니다.</string>
+</resources>

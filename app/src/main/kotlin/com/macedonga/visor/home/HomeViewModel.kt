@@ -3,12 +3,8 @@ package com.macedonga.visor.home
 import android.Manifest
 import android.app.Activity
 import android.content.Context
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
-import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
@@ -46,7 +42,7 @@ import com.macedonga.visor.gallery.rememberImportGate
 import com.macedonga.visor.pairs.Looks
 import com.macedonga.visor.pairs.Pairs
 import com.macedonga.visor.settings.Need
-import com.macedonga.visor.settings.openAppPage
+import com.macedonga.visor.prism.LocalPermissionRequests
 import com.macedonga.visor.ui.allows
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -206,18 +202,9 @@ fun HomeRoute(
     val context = LocalContext.current
     HideGestureHandle()
     var allowed by remember { mutableStateOf(context.allows(Manifest.permission.BLUETOOTH_CONNECT)) }
-    val activity = LocalActivity.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        allowed = context.allows(Manifest.permission.BLUETOOTH_CONNECT)
-        // Refused for good, Android asks no more: Visor's own page is the way left.
-        val connect = Manifest.permission.BLUETOOTH_CONNECT
-        if (!allowed && result[connect] == false && activity?.shouldShowRequestPermissionRationale(connect) == false) openAppPage(context)
-    }
-    var metaAi by remember { mutableStateOf(metaAiInstalled(context)) }
-    // Checked again on the way back, since allowing and uninstalling happen in the system's own pages.
+    val access = LocalPermissionRequests.current
     LifecycleResumeEffect(Unit) {
         allowed = context.allows(Manifest.permission.BLUETOOTH_CONNECT)
-        metaAi = metaAiInstalled(context)
         onPauseOrDispose { }
     }
     val gate = rememberImportGate()
@@ -225,25 +212,14 @@ fun HomeRoute(
         returning, model,
         HomeHost(
             allowed = allowed,
-            onAllow = { ask.launch(Need.NEARBY.ask(context)) },
-            metaAi = metaAi,
-            onRemoveMetaAi = { openAppPage(context, META_AI_PACKAGE) },
+            onAllow = { access.request(Need.NEARBY) { allowed = Need.NEARBY.granted(context) } },
+            metaAi = false,
             gate = gate,
             shelf = { modifier -> DisplayShelf(onDisplayTool, modifier) },
         ),
         onSetUp, onChangeOwner, onMedia, onLive, onMetaAi, onSettings,
     )
 
-}
-
-/** The Meta AI app, the other app the glasses take as their owner. */
-private const val META_AI_PACKAGE = "com.facebook.stella"
-
-private fun metaAiInstalled(context: Context): Boolean = try {
-    context.packageManager.getPackageInfo(META_AI_PACKAGE, 0)
-    true
-} catch (_: PackageManager.NameNotFoundException) {
-    false
 }
 
 /** Under gesture navigation the home runs to the bottom edge with no handle; leaving it brings the handle back. */

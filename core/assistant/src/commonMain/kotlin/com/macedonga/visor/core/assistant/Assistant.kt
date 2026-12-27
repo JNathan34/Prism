@@ -827,7 +827,7 @@ class Assistant(
             MT_RUNNING_LOCALE -> {
                 l.glassesLocale = parseLocale(payload)
                 say("The glasses' assistant speaks ${l.glassesLocale.getDisplayName(ENGLISH)}" +
-                    if (l.foreign) "; Visor hears and answers in ${l.locale.getDisplayName(ENGLISH)}" else "")
+                    if (l.foreign) "; Prism hears and answers in ${l.locale.getDisplayName(ENGLISH)}" else "")
                 speechPrefs.edit().putString("language", l.glassesLocale.toLanguageTag()).apply()
                 prepareSpeech(spoken(l))
             }
@@ -2011,7 +2011,7 @@ class Assistant(
     private fun lanHint(error: Throwable): String {
         if (!lanBlocked()) return ""
         val words = generateSequence(error) { it.cause }.joinToString(" ") { it.message.orEmpty() }
-        return if (HOME_ADDRESS.containsMatchIn(words)) ". Visor may not use the local network: allow it in Settings > Meta AI" else ""
+        return if (HOME_ADDRESS.containsMatchIn(words)) ". Prism may not use the local network: allow it in Settings > Setup & permissions" else ""
     }
 
     /**
@@ -2417,50 +2417,50 @@ class Assistant(
         // What the glasses say when there is no model, and when the model fails, in each language the wearer can speak.
         // A press while the person has not allowed the service: nothing went to it.
         val NOT_ALLOWED = mapOf(
-            "en" to "Open Visor and allow %s to answer.",
-            "it" to "Apri Visor e consenti a %s di rispondere.",
-            "es" to "Abre Visor y permite que %s responda.",
-            "fr" to "Ouvrez Visor et autorisez %s à répondre.",
-            "de" to "Öffne Visor und erlaube %s zu antworten.",
-            "pt" to "Abra o Visor e permita que %s responda.",
-            "nl" to "Open Visor en sta %s toe om te antwoorden.",
-            "tr" to "Visor'ı açın ve yanıt için şuna izin verin: %s.",
-            "hi" to "Visor खोलें और %s को जवाब देने की अनुमति दें।",
-            "ja" to "Visorを開いて、%sに回答を許可してください。",
-            "ko" to "Visor를 열고 %s의 답변을 허용하세요.",
-            "zh" to "请打开 Visor 并允许 %s 回答。",
-            "vi" to "Hãy mở Visor và cho phép %s trả lời.",
-            "ru" to "Откройте Visor и разрешите %s отвечать.",
+            "en" to "Open Prism and allow %s to answer.",
+            "it" to "Apri Prism e consenti a %s di rispondere.",
+            "es" to "Abre Prism y permite que %s responda.",
+            "fr" to "Ouvrez Prism et autorisez %s à répondre.",
+            "de" to "Öffne Prism und erlaube %s zu antworten.",
+            "pt" to "Abra o Prism e permita que %s responda.",
+            "nl" to "Open Prism en sta %s toe om te antwoorden.",
+            "tr" to "Prism'ı açın ve yanıt için şuna izin verin: %s.",
+            "hi" to "Prism खोलें और %s को जवाब देने की अनुमति दें।",
+            "ja" to "Prismを開いて、%sに回答を許可してください。",
+            "ko" to "Prism를 열고 %s의 답변을 허용하세요.",
+            "zh" to "请打开 Prism 并允许 %s 回答。",
+            "vi" to "Hãy mở Prism và cho phép %s trả lời.",
+            "ru" to "Откройте Prism и разрешите %s отвечать.",
         )
         val FALLBACKS = mapOf(
-            "en" to ("Visor is connected, but no AI model is set up yet. Add an API key in the app." to "Sorry, I couldn't get an answer."),
-            "it" to ("Visor è collegato, ma non c'è ancora un modello. Aggiungi una chiave API nell'app." to "Scusa, non sono riuscito a ottenere una risposta."),
-            "es" to ("Visor está conectado, pero aún no hay ningún modelo configurado. Añade una clave de API en la app." to "Lo siento, no he podido obtener una respuesta."),
-            "fr" to ("Visor est connecté, mais aucun modèle n'est encore configuré. Ajoutez une clé API dans l'application." to "Désolé, je n'ai pas pu obtenir de réponse."),
-            "de" to ("Visor ist verbunden, aber es ist noch kein Modell eingerichtet. Füge in der App einen API-Schlüssel hinzu." to "Entschuldigung, ich konnte keine Antwort bekommen."),
-            "pt" to ("O Visor está conectado, mas ainda não há um modelo configurado. Adicione uma chave de API no app." to "Desculpe, não consegui obter uma resposta."),
-            "nl" to ("Visor is verbonden, maar er is nog geen model ingesteld. Voeg een API-sleutel toe in de app." to "Sorry, ik kon geen antwoord krijgen."),
-            "tr" to ("Visor bağlı, ancak henüz bir model ayarlanmadı. Uygulamada bir API anahtarı ekleyin." to "Üzgünüm, bir yanıt alamadım."),
-            "hi" to ("Visor कनेक्ट है, लेकिन अभी कोई मॉडल सेट नहीं है। ऐप में एक API कुंजी जोड़ें।" to "माफ़ कीजिए, मुझे जवाब नहीं मिल सका।"),
-            "ja" to ("Visorは接続されていますが、まだモデルが設定されていません。アプリでAPIキーを追加してください。" to "すみません、回答を取得できませんでした。"),
-            "ko" to ("Visor가 연결되었지만 아직 모델이 설정되지 않았습니다. 앱에서 API 키를 추가하세요." to "죄송합니다. 답변을 받지 못했습니다."),
-            "zh" to ("Visor 已连接，但还没有设置模型。请在应用中添加 API 密钥。" to "抱歉，我没能获得回答。"),
-            "vi" to ("Visor đã kết nối, nhưng chưa có model AI. Hãy thêm API key trong ứng dụng." to "Xin lỗi, tôi không lấy được câu trả lời."),
-            "ru" to ("Visor подключён, но модель ИИ ещё не настроена. Добавьте ключ API в приложении." to "Извините, не удалось получить ответ."),
-            "uk" to ("Visor підключено, але модель ШІ ще не налаштовано. Додайте ключ API в застосунку." to "Вибачте, не вдалося отримати відповідь."),
-            "pl" to ("Visor jest połączony, ale nie ma jeszcze skonfigurowanego modelu AI. Dodaj klucz API w aplikacji." to "Przepraszam, nie udało mi się uzyskać odpowiedzi."),
-            "cs" to ("Visor je připojený, ale zatím není nastavený žádný model AI. Přidejte klíč API v aplikaci." to "Promiňte, nepodařilo se mi získat odpověď."),
-            "ro" to ("Visor este conectat, dar încă nu este configurat niciun model AI. Adaugă o cheie API în aplicație." to "Îmi pare rău, nu am putut obține un răspuns."),
-            "hu" to ("A Visor csatlakoztatva van, de még nincs beállítva AI-modell. Adj hozzá egy API-kulcsot az alkalmazásban." to "Sajnálom, nem sikerült választ kapnom."),
-            "el" to ("Το Visor είναι συνδεδεμένο, αλλά δεν έχει ρυθμιστεί ακόμα μοντέλο AI. Προσθέστε ένα κλειδί API στην εφαρμογή." to "Συγγνώμη, δεν μπόρεσα να λάβω απάντηση."),
-            "sv" to ("Visor är anslutet, men ingen AI-modell är inställd ännu. Lägg till en API-nyckel i appen." to "Tyvärr, jag kunde inte få något svar."),
-            "da" to ("Visor er forbundet, men der er endnu ikke sat nogen AI-model op. Tilføj en API-nøgle i appen." to "Beklager, jeg kunne ikke få et svar."),
-            "nb" to ("Visor er tilkoblet, men ingen AI-modell er satt opp ennå. Legg til en API-nøkkel i appen." to "Beklager, jeg fikk ikke noe svar."),
-            "fi" to ("Visor on yhdistetty, mutta tekoälymallia ei ole vielä määritetty. Lisää API-avain sovelluksessa." to "Valitettavasti en saanut vastausta."),
-            "he" to ("Visor מחובר, אבל עדיין לא הוגדר מודל AI. יש להוסיף מפתח API באפליקציה." to "סליחה, לא הצלחתי לקבל תשובה."),
-            "ar" to ("Visor متصل، لكن لم يتم إعداد نموذج ذكاء اصطناعي بعد. أضف مفتاح API في التطبيق." to "عذرًا، لم أتمكن من الحصول على إجابة."),
-            "id" to ("Visor sudah terhubung, tetapi belum ada model AI yang disiapkan. Tambahkan kunci API di aplikasi." to "Maaf, saya tidak bisa mendapatkan jawaban."),
-            "th" to ("Visor เชื่อมต่อแล้ว แต่ยังไม่ได้ตั้งค่าโมเดล AI โปรดเพิ่มคีย์ API ในแอป" to "ขออภัย ไม่สามารถรับคำตอบได้"),
+            "en" to ("Prism is connected, but no AI model is set up yet. Add an API key in the app." to "Sorry, I couldn't get an answer."),
+            "it" to ("Prism è collegato, ma non c'è ancora un modello. Aggiungi una chiave API nell'app." to "Scusa, non sono riuscito a ottenere una risposta."),
+            "es" to ("Prism está conectado, pero aún no hay ningún modelo configurado. Añade una clave de API en la app." to "Lo siento, no he podido obtener una respuesta."),
+            "fr" to ("Prism est connecté, mais aucun modèle n'est encore configuré. Ajoutez une clé API dans l'application." to "Désolé, je n'ai pas pu obtenir de réponse."),
+            "de" to ("Prism ist verbunden, aber es ist noch kein Modell eingerichtet. Füge in der App einen API-Schlüssel hinzu." to "Entschuldigung, ich konnte keine Antwort bekommen."),
+            "pt" to ("O Prism está conectado, mas ainda não há um modelo configurado. Adicione uma chave de API no app." to "Desculpe, não consegui obter uma resposta."),
+            "nl" to ("Prism is verbonden, maar er is nog geen model ingesteld. Voeg een API-sleutel toe in de app." to "Sorry, ik kon geen antwoord krijgen."),
+            "tr" to ("Prism bağlı, ancak henüz bir model ayarlanmadı. Uygulamada bir API anahtarı ekleyin." to "Üzgünüm, bir yanıt alamadım."),
+            "hi" to ("Prism कनेक्ट है, लेकिन अभी कोई मॉडल सेट नहीं है। ऐप में एक API कुंजी जोड़ें।" to "माफ़ कीजिए, मुझे जवाब नहीं मिल सका।"),
+            "ja" to ("Prismは接続されていますが、まだモデルが設定されていません。アプリでAPIキーを追加してください。" to "すみません、回答を取得できませんでした。"),
+            "ko" to ("Prism가 연결되었지만 아직 모델이 설정되지 않았습니다. 앱에서 API 키를 추가하세요." to "죄송합니다. 답변을 받지 못했습니다."),
+            "zh" to ("Prism 已连接，但还没有设置模型。请在应用中添加 API 密钥。" to "抱歉，我没能获得回答。"),
+            "vi" to ("Prism đã kết nối, nhưng chưa có model AI. Hãy thêm API key trong ứng dụng." to "Xin lỗi, tôi không lấy được câu trả lời."),
+            "ru" to ("Prism подключён, но модель ИИ ещё не настроена. Добавьте ключ API в приложении." to "Извините, не удалось получить ответ."),
+            "uk" to ("Prism підключено, але модель ШІ ще не налаштовано. Додайте ключ API в застосунку." to "Вибачте, не вдалося отримати відповідь."),
+            "pl" to ("Prism jest połączony, ale nie ma jeszcze skonfigurowanego modelu AI. Dodaj klucz API w aplikacji." to "Przepraszam, nie udało mi się uzyskać odpowiedzi."),
+            "cs" to ("Prism je připojený, ale zatím není nastavený žádný model AI. Přidejte klíč API v aplikaci." to "Promiňte, nepodařilo se mi získat odpověď."),
+            "ro" to ("Prism este conectat, dar încă nu este configurat niciun model AI. Adaugă o cheie API în aplicație." to "Îmi pare rău, nu am putut obține un răspuns."),
+            "hu" to ("A Prism csatlakoztatva van, de még nincs beállítva AI-modell. Adj hozzá egy API-kulcsot az alkalmazásban." to "Sajnálom, nem sikerült választ kapnom."),
+            "el" to ("Το Prism είναι συνδεδεμένο, αλλά δεν έχει ρυθμιστεί ακόμα μοντέλο AI. Προσθέστε ένα κλειδί API στην εφαρμογή." to "Συγγνώμη, δεν μπόρεσα να λάβω απάντηση."),
+            "sv" to ("Prism är anslutet, men ingen AI-modell är inställd ännu. Lägg till en API-nyckel i appen." to "Tyvärr, jag kunde inte få något svar."),
+            "da" to ("Prism er forbundet, men der er endnu ikke sat nogen AI-model op. Tilføj en API-nøgle i appen." to "Beklager, jeg kunne ikke få et svar."),
+            "nb" to ("Prism er tilkoblet, men ingen AI-modell er satt opp ennå. Legg til en API-nøkkel i appen." to "Beklager, jeg fikk ikke noe svar."),
+            "fi" to ("Prism on yhdistetty, mutta tekoälymallia ei ole vielä määritetty. Lisää API-avain sovelluksessa." to "Valitettavasti en saanut vastausta."),
+            "he" to ("Prism מחובר, אבל עדיין לא הוגדר מודל AI. יש להוסיף מפתח API באפליקציה." to "סליחה, לא הצלחתי לקבל תשובה."),
+            "ar" to ("Prism متصل، لكن لم يتم إعداد نموذج ذكاء اصطناعي بعد. أضف مفتاح API في التطبيق." to "عذرًا، لم أتمكن من الحصول على إجابة."),
+            "id" to ("Prism sudah terhubung, tetapi belum ada model AI yang disiapkan. Tambahkan kunci API di aplikasi." to "Maaf, saya tidak bisa mendapatkan jawaban."),
+            "th" to ("Prism เชื่อมต่อแล้ว แต่ยังไม่ได้ตั้งค่าโมเดล AI โปรดเพิ่มคีย์ API ในแอป" to "ขออภัย ไม่สามารถรับคำตอบได้"),
         )
         const val FACTORY_PROCESSING_S = 20L
         const val DELIVERY_MS = 4_000L

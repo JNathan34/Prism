@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.macedonga.visor.prism
 
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.macedonga.visor.core.identity.IdentityBundle
@@ -18,7 +16,6 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun TransferPage(view: PrismViewModel, back: () -> Unit) {
     PrivateScreen()
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val pairs by view.pairs.stored.collectAsStateWithLifecycle()
     // Sensitive values belong to this screen only. Never save them in navigation or instance state.
@@ -41,11 +38,11 @@ internal fun TransferPage(view: PrismViewModel, back: () -> Unit) {
             message = ""
         }
     }
-    Page("Visor pairing", back) {
+    Page("Import pairing", back) {
         val bundle = preview
         when {
             saved -> {
-                Detail(Icons.Check, "Pairing saved", "Meta keeps control until you choose Switch to Prism.", Mint)
+                Detail(Icons.Check, "Pairing saved", "Choose Connect directly in Glasses when you are ready.", Mint)
                 Note("Remove the temporary backup from your phone and its recycle bin once you no longer need it. It may contain account keys.")
                 Action("Back to glasses", icon = Icons.Glasses, onClick = back)
             }
@@ -79,15 +76,11 @@ internal fun TransferPage(view: PrismViewModel, back: () -> Unit) {
             }
             else -> {
                 Note("Optional direct control", color = Ice)
-                Note("Keep Meta in charge and use Bluetooth Talk to skip this step. Direct control in this build needs your own pairing from Visor.")
+                Note("Have an encrypted Visor backup? You can import an existing controller pairing here. Bluetooth voice needs no backup.")
                 Group {
-                    Detail(Icons.Download, "1   Set up in Visor", "Import photos in Meta AI first. Pair in the published Visor app on this phone. Switching can require pairing again.") {
-                        context.launchSafely(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/macedonga/visor/releases/latest")))
-                    }
+                    Detail(Icons.Archive, "Choose your backup", "The backup must include keys and accounts. Have your passphrase ready.")
                     Rule()
-                    Detail(Icons.Archive, "2   Back up in Visor", "In Back up and restore, turn on Include keys and accounts. Save with a passphrase. Disconnect Visor.")
-                    Rule()
-                    Detail(Icons.Shield, "3   Review the pairing", "Choose your encrypted file. Prism opens it locally and only keeps the active pairing if you confirm.")
+                    Detail(Icons.Shield, "Review the pairing", "Prism opens the file locally and only keeps the active pairing if you confirm.")
                 }
                 Action(if (file == null) "Choose encrypted backup" else "Choose a different file",
                     enabled = !busy, icon = Icons.Archive, primary = file == null) {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prism_local_network">本地网络</string>
+    <string name="prism_local_network_why">通过 Wi-Fi 连接到你的电脑或 AI 服务器。</string>
+    <string name="prism_phone_camera">手机相机</string>
+    <string name="prism_phone_camera_why">扫描二维码，将电脑与 Prism 配对。</string>
+</resources>

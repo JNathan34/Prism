@@ -9,30 +9,17 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.core.app.NotificationManagerCompat
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.macedonga.visor.R
 import com.macedonga.visor.core.connection.GlassesConnection
 import com.macedonga.visor.core.connection.GlassesLink
+import com.macedonga.visor.core.media.localNetworkAllowed
+import com.macedonga.visor.core.media.localNetworkPermissions
 import com.macedonga.visor.core.media.wifiDirectAllowed
 import com.macedonga.visor.core.media.wifiDirectPermissions
 import com.macedonga.visor.notify.MirrorListener
 import com.macedonga.visor.phone.SpotifySearch
-import com.macedonga.visor.phone.associateCompanion
 import com.macedonga.visor.phone.companionAssociated
 import com.macedonga.visor.ui.allows
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -54,6 +41,8 @@ enum class Need(val title: Int, val why: Int) {
     /** Location while Visor is in the background: Android asks it on its own, once [LOCATION] is given. */
     LOCATION_ALWAYS(R.string.access_location_always, R.string.access_location_always_why),
     WIFI(R.string.access_wifi, R.string.access_wifi_why),
+    NETWORK(R.string.prism_local_network, R.string.prism_local_network_why),
+    CAMERA(R.string.prism_phone_camera, R.string.prism_phone_camera_why),
 
     /** The glasses as Visor's companion device, granted in Android's own dialog. */
     COMPANION(R.string.access_companion, R.string.access_companion_why),
@@ -73,6 +62,8 @@ enum class Need(val title: Int, val why: Int) {
         CALENDAR -> context.allows(Manifest.permission.READ_CALENDAR)
         LOCATION_ALWAYS -> context.allows(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         WIFI -> wifiDirectAllowed(context)
+        NETWORK -> localNetworkAllowed(context)
+        CAMERA -> context.allows(Manifest.permission.CAMERA)
         COMPANION -> !context.packageManager.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP) || companionAssociated(context)
     }
 
@@ -100,6 +91,8 @@ enum class Need(val title: Int, val why: Int) {
         else LOCATION.ask(context)
         // On Android 17 Wi-Fi Direct also wants the local network.
         WIFI -> wifiDirectPermissions
+        NETWORK -> localNetworkPermissions
+        CAMERA -> arrayOf(Manifest.permission.CAMERA)
         COMPANION -> emptyArray()
     }
 }
@@ -120,47 +113,6 @@ class PhoneAccessModel @Inject constructor(private val connection: GlassesConnec
 
     /** The glasses' Bluetooth address, once they are claimed. */
     fun address(): String? = (connection.state.value.target?.link as? GlassesLink.Bluetooth)?.address
-}
-
-/** The shared page over Android's permissions, its listener and companion pages, and the Spotify keys. */
-@Composable
-fun PhoneAccessScreen(model: PhoneAccessModel = hiltViewModel()) {
-    val context = LocalContext.current
-    val activity = LocalActivity.current
-    var tick by remember { mutableIntStateOf(0) }
-    var asked by remember { mutableStateOf<Need?>(null) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        // Refused for good: only Android's own page can grant it now.
-        val need = asked
-        if (need != null && !need.granted(context) && need.ask(context).isNotEmpty() && it.values.none { ok -> ok } &&
-            it.keys.all { p -> activity?.shouldShowRequestPermissionRationale(p) == false }
-        ) openAppPage(context)
-        tick++
-    }
-    val companion = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { tick++ }
-    LifecycleResumeEffect(Unit) {
-        tick++
-        onPauseOrDispose { }
-    }
-    val steps = stringResource(R.string.access_restricted)
-    val rows = Need.entries.map { need ->
-        val granted = remember(tick) { need.granted(context) }
-        val restricted = remember(tick) { !granted && need.restricted(context) }
-        AccessRow(need.name, stringResource(need.title), stringResource(need.why), granted, steps.takeIf { restricted })
-    }
-    PhoneAccessPage(
-        rows,
-        onAllow = { row ->
-            val need = Need.valueOf(row.id)
-            asked = need
-            when (need) {
-                Need.COMPANION -> associateCompanion(context, model.address(), { companion.launch(IntentSenderRequest.Builder(it).build()) }, { tick++ })
-                Need.LISTENER -> openListenerPage(context)
-                else -> launcher.launch(need.ask(context))
-            }
-        },
-        spotify = model.spotify,
-    )
 }
 
 internal fun openAppPage(context: Context, packageName: String = context.packageName) {

@@ -9,6 +9,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
@@ -26,7 +27,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-data class AudioChoice(val id: Int, val name: String, val bluetooth: Boolean, val identity: String? = null)
+data class AudioChoice(
+    val id: Int, val name: String, val bluetooth: Boolean, val identity: String? = null,
+    val viaProfile: Boolean = false,
+)
 
 internal fun requestedDevice(devices: List<AudioChoice>, requested: AudioChoice?, id: Int) =
     devices.singleOrNull { it.id == id && it == requested }
@@ -42,10 +46,18 @@ private fun AudioDeviceInfo.headset() = type == AudioDeviceInfo.TYPE_BLUETOOTH_S
 fun audioChoices(context: Context): List<AudioChoice> {
     val devices = runCatching { context.getSystemService(AudioManager::class.java).availableCommunicationDevices }
         .getOrDefault(emptyList())
-    return devices.filter { it.headset() }.map {
-        AudioChoice(it.id, it.productName.toString().ifBlank { "Bluetooth headset" }, true,
-            headsetIdentity(runCatching { it.address }.getOrNull()))
-    } + AudioChoice(0, "Phone", false)
+    return callChoices(devices) { context.classicEndpoint() } + AudioChoice(0, "Phone", false)
+}
+
+internal fun callChoices(devices: List<AudioDeviceInfo>, profile: () -> CallEndpoint?): List<AudioChoice> {
+    val ports = devices.filter { it.headset() }
+    return ports.map { port ->
+        val id = headsetIdentity(runCatching { port.address }.getOrNull())
+        val endpoint = if (id == null && ports.size == 1 && port.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+            profile() else null
+        val title = endpoint?.name?.takeIf(String::isNotBlank) ?: port.productName.toString().ifBlank { "Bluetooth headset" }
+        AudioChoice(port.id, title, true, id ?: endpoint?.address, viaProfile = endpoint != null)
+    }
 }
 
 private val speechAudio by lazy {
@@ -55,6 +67,7 @@ private val speechAudio by lazy {
 
 internal interface SessionAudio {
     val attributes: AudioAttributes
+    fun outputValid(): Boolean = true
     suspend fun acquire()
     suspend fun capture(samples: (ShortArray, Int) -> Unit)
     fun release()
@@ -66,7 +79,17 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         .setAudioAttributes(speechAudio).setOnAudioFocusChangeListener { if (it < 0) lost() }.build()
     private var acquired = false
-    private var routed = false
+    @Volatile private var routed = false
+    @Volatile private var silenced = false
+    private val recordingState = object : AudioManager.AudioRecordingCallback() {
+        override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
+            // This is registered on our own AudioRecord. An assistant or a call may take priority
+            // without changing the route. Recover through the usual idle and retry policy.
+            if (!routed || configs.none { it.isClientSilenced }) return
+            silenced = true
+            lost()
+        }
+    }
     private var oldMode: Int? = null
     private var selected: AudioDeviceInfo? = null
     private val captureLock = Any()
@@ -76,6 +99,7 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
         if (routed && device?.id != selected?.id) lost()
     }
     override val attributes get() = speechAudio
+    override fun outputValid() = routed && !silenced && manager.communicationDevice?.id == selected?.id
 
     override suspend fun acquire() {
         check(manager.mode == AudioManager.MODE_NORMAL) { "Finish the current call or voice session first." }
@@ -83,9 +107,15 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
         check(!source.bluetooth || source.identity != null || available.count { it.headset() } == 1) {
             "Disconnect other Bluetooth headsets so Prism can verify the glasses microphone."
         }
+        if (source.viaProfile) {
+            check(available.count { it.headset() } == 1 && source.matchesProfile(context.classicEndpoint(), requireAudio = false)) {
+                "The active call headset changed."
+            }
+        }
         val device = available.firstOrNull {
             if (source.bluetooth) it.headset() && it.id == source.id &&
-                (source.identity == null || source.identity == headsetIdentity(it.address))
+                (source.identity == null || source.identity == headsetIdentity(it.address) ||
+                    (source.viaProfile && it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO && headsetIdentity(it.address) == null))
             else it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         } ?: error("The selected audio device is unavailable.")
         selected = device
@@ -96,7 +126,8 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
         manager.addOnCommunicationDeviceChangedListener(context.mainExecutor, listener)
         check(manager.setCommunicationDevice(device)) { "Couldn’t open the selected audio route." }
         val connected = withTimeoutOrNull(5500) {
-            while (manager.communicationDevice?.id != device.id) delay(45)
+            while (manager.communicationDevice?.id != device.id ||
+                (source.viaProfile && !source.matchesProfile(context.classicEndpoint(), requireAudio = true))) delay(75)
             true
         }
         check(connected == true) { "Audio didn’t connect. Check Bluetooth and try again." }
@@ -108,9 +139,12 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
         if (!source.bluetooth) return input.type == AudioDeviceInfo.TYPE_BUILTIN_MIC
         val target = selected ?: return false
         if (!input.headset()) return false
-        val targetAddress = headsetIdentity(target.address)
+        val targetAddress = source.identity ?: headsetIdentity(target.address)
         val actualAddress = headsetIdentity(input.address)
         if (targetAddress != null && actualAddress != null) return targetAddress == actualAddress
+        // A redacted HFP route is verified in acquire, rechecked during capture and invalidated
+        // immediately by the communication-device callback. Avoid two Binder calls per 20 ms frame.
+        if (source.viaProfile) return routed && input.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
         return manager.communicationDevice?.id == target.id &&
             manager.availableCommunicationDevices.count { it.headset() } == 1
     }
@@ -129,6 +163,7 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
                 AcousticEchoCanceler.create(mic.audioSessionId)?.also { it.enabled = true }
             }.getOrNull()
             currentCoroutineContext().ensureActive()
+            mic.registerAudioRecordingCallback(context.mainExecutor, recordingState)
             synchronized(captureLock) {
                 check(!released) { "Audio session ended." }
                 mic.startRecording()
@@ -136,16 +171,28 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
             }
             val end = SystemClock.elapsedRealtime() + 4500
             var opened = false
+            var checkProfileAt = 0L
             while (currentCoroutineContext().isActive) {
                 val before = mic.routedDevice
                 val block = ShortArray(320) // 20 ms
                 val n = mic.read(block, 0, block.size)
                 check(n >= 0) { "The microphone stopped." }
+                check(!silenced) { "Another app needs the microphone." }
+                if (source.viaProfile && SystemClock.elapsedRealtime() >= checkProfileAt) {
+                    check(outputValid() && manager.availableCommunicationDevices.count { it.headset() } == 1 &&
+                        source.matchesProfile(context.classicEndpoint(), requireAudio = true)) {
+                        "Lost the selected call headset."
+                    }
+                    checkProfileAt = SystemClock.elapsedRealtime() + 300
+                }
                 if (!correct(before) || !correct(mic.routedDevice) || n == 0) {
                     check(!opened && SystemClock.elapsedRealtime() < end) { "Lost the selected microphone. Reconnect and try again." }
                     continue
                 }
                 currentCoroutineContext().ensureActive()
+                if (!opened) check(mic.activeRecordingConfiguration?.isClientSilenced != true) {
+                    "Another app needs the microphone."
+                }
                 opened = true
                 var peak = 0
                 for (i in 0 until n) peak = maxOf(peak, abs(block[i].toInt()))
@@ -158,12 +205,14 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
                     runCatching { mic.stop() }
                 }
             }
+            runCatching { mic.unregisterAudioRecordingCallback(recordingState) }
             echo?.release()
             mic.release()
         }
     }
 
     override fun release() {
+        routed = false
         // Stop even a blocked AudioRecord.read before clearing the headset route. The capture
         // worker owns the final release. An acquisition still in progress cannot start afterwards.
         synchronized(captureLock) {
@@ -171,7 +220,6 @@ internal class VoiceAudio(private val context: Context, private val source: Audi
             recording?.let { runCatching { it.stop() } }
             recording = null
         }
-        routed = false
         runCatching { manager.removeOnCommunicationDeviceChangedListener(listener) }
         if (oldMode != null) {
             runCatching { manager.clearCommunicationDevice() }

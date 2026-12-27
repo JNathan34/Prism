@@ -934,4 +934,4 @@ class Brain(
 
 // A tool takes the glasses' photo by a placeholder; McpHub puts the photo in its place.
 private val PHOTO_PROMPT = " When a glasses photo is available, hand it to a tool by writing \"$PHOTO_BASE64\" as " +
-    "that argument's value for the JPEG as base64, or \"$PHOTO_DATA_URL\" for it as a data URL; Visor puts the photo there."
+    "that argument's value for the JPEG as base64, or \"$PHOTO_DATA_URL\" for it as a data URL; Prism puts the photo there."

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prism_local_network">Mạng cục bộ</string>
+    <string name="prism_local_network_why">Kết nối với máy tính hoặc máy chủ AI của bạn qua Wi-Fi.</string>
+    <string name="prism_phone_camera">Máy ảnh điện thoại</string>
+    <string name="prism_phone_camera_why">Quét mã để liên kết máy tính với Prism.</string>
+</resources>

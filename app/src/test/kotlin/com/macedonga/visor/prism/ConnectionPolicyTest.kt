@@ -80,7 +80,7 @@ class ConnectionPolicyTest {
         assertEquals(ConnectionStep.Open(glasses), step(4000, glasses))
     }
 
-    @Test fun failedRouteUsesBoundedRetriesAndRecoversOnlyOnUserRetryOrNewConnection() {
+    @Test fun failedRouteWaitsThenRetriesAndRecoversEarlierOnNewConnection() {
         step(0, glasses)
         var time = 800L
         for (delay in listOf(1500, 4000, 12_000)) {
@@ -91,6 +91,9 @@ class ConnectionPolicyTest {
         }
         policy.interrupted(time)
         step(time + 100_000, glasses).waitFor(Standby.BLOCKED)
+        assertEquals(ConnectionStep.Open(glasses), step(time + 120_000, glasses))
+        policy.interrupted(time + 120_000)
+        assertEquals(ConnectionStep.Wait(Standby.BLOCKED, 300_000L), step(time + 120_000, glasses))
         policy.retryNow()
         assertEquals(ConnectionStep.Open(glasses), step(time + 200_000, glasses))
         repeat(4) { policy.interrupted(time + 201_000) }

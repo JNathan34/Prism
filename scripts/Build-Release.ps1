@@ -94,8 +94,16 @@ try {
                 'lib/arm64-v8a/libsherpa-onnx-jni.so', 'assets/voice/keywords.txt', 'assets/voice/silero_vad.onnx',
                 'assets/voice/wake/encoder.onnx', 'assets/voice/wake/decoder.onnx', 'assets/voice/wake/joiner.onnx',
                 'assets/voice/wake/tokens.txt', 'assets/voice/english/encoder.onnx', 'assets/voice/english/decoder.onnx',
-                'assets/voice/english/joiner.onnx', 'assets/voice/english/tokens.txt')) {
-            if ($null -eq $zip.GetEntry($required)) { throw "Missing file in APK: $required" }
+                'assets/voice/english/joiner.onnx', 'assets/voice/english/tokens.txt',
+                'assets/licenses/supertonic.txt', 'assets/licenses/brands.txt',
+                'assets/speech/duration_predictor.int8.onnx', 'assets/speech/text_encoder.int8.onnx',
+                'assets/speech/vector_estimator.int8.onnx', 'assets/speech/vocoder.int8.onnx',
+                'assets/speech/unicode_indexer.bin', 'assets/speech/voice.bin', 'assets/speech/tts.json')) {
+            $asset = $zip.GetEntry($required)
+            if ($null -eq $asset -or $asset.Length -le 0) { throw "Missing or empty file in APK: $required" }
+            if ($required -match '^assets/(speech|voice)/.+\.(onnx|bin)$' -and $asset.CompressedLength -ne $asset.Length) {
+                throw "The app needs uncompressed model data in the APK: $required"
+            }
         }
     } finally { $zip.Dispose() }
     $deliverables = @($apk)

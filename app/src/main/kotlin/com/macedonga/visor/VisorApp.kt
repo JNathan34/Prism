@@ -3,12 +3,15 @@ package com.macedonga.visor
 import android.app.Application
 import com.macedonga.visor.link.DesktopDoor
 import com.macedonga.visor.outside.KitHost
+import com.macedonga.visor.prism.ClassicCalls
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
 /** Activates the local integration hosts. Prism does not subscribe to the upstream release feed. */
 @HiltAndroidApp
 class VisorApp : Application() {
+
+    internal val classicCalls by lazy { ClassicCalls(this) }
 
     @Inject
     lateinit var kit: KitHost

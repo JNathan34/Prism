@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 
 internal interface WakeInput : AutoCloseable {
     suspend fun awaitReady()
-    fun listen(local: Boolean = false)
+    fun listen(local: Boolean = false, handsFree: Boolean = true)
     fun pause()
     fun feed(pcm: ShortArray)
 }
@@ -22,7 +22,7 @@ internal class WakeListener(
     scope: CoroutineScope, assets: AssetManager,
     private val heard: (WakeEvent) -> Unit, private val failure: () -> Unit,
 ) : WakeInput {
-    private class Gate(val open: Boolean, val local: Boolean = false)
+    private class Gate(val open: Boolean, val local: Boolean = false, val handsFree: Boolean = true)
     private data class Frame(val gate: Gate, val samples: ShortArray?)
     private val frames = Channel<Frame>(125)
     private val ready = CompletableDeferred<Boolean>()
@@ -35,7 +35,7 @@ internal class WakeListener(
                 for ((key, samples) in frames) {
                     if (gate !== key) continue
                     if (applied !== key) {
-                        if (key.open) engine.arm(key.local) else engine.pause()
+                        if (key.open) engine.arm(key.local, key.handsFree) else engine.pause()
                         applied = key
                     }
                     if (!key.open || samples == null) continue
@@ -58,7 +58,7 @@ internal class WakeListener(
 
     override suspend fun awaitReady() = check(ready.await()) { "Offline speech couldn’t start." }
 
-    override fun listen(local: Boolean) = change(Gate(true, local))
+    override fun listen(local: Boolean, handsFree: Boolean) = change(Gate(true, local, handsFree))
     override fun pause() = change(Gate(false))
 
     private fun change(next: Gate) {

@@ -38,6 +38,15 @@ class VoicePolicyTest {
         assertEquals("Watsapp Alex saying hi", WakeWords.afterWake("Hey MetaWatsapp Alex saying hi"))
         assertNull(WakeWords.afterWake("Before Hey Meta, tell me something"))
         assertNull(WakeWords.afterWake("Hey Matthew"))
+        assertNull(WakeWords.verifyHomophone("Hey, meda send it") { "Hey Meta confirm send" })
+        assertNull(WakeWords.verifyHomophone("Hay Meta") { "Hey Meta" })
+        assertNull(WakeWords.verifyHomophone("The switch was red") { "Hey Meta what is red" })
+        assertEquals("which assistant am I using", WakeWords.verifyHomophone("hay meta, which assists into my using") {
+            "Hey Meta, which assistant am I using"
+        })
+        assertEquals("switched to Claude", WakeWords.verifyHomophone("pay matter switch to Claud") {
+            "A meta switched to Claude"
+        })
         assertNull(WakeWords.afterWake("Hey Metaphor"))
         assertNull(WakeWords.afterWake("They met a man in Paris."))
         assertNull(WakeWords.afterWake("He met a friend on the bus."))
@@ -51,6 +60,23 @@ class VoicePolicyTest {
         assertEquals("what time is it?", WakeWords.afterWake("Ameta, what time is it?"))
         assertTrue(WakeWords.stop("Stop listening."))
         assertFalse(WakeWords.stop("WhatsApp Alex saying stop listening"))
+    }
+
+    @Test fun twoUncertainWakeSpellingsCanOnlySuggestTheSameLocalAction() {
+        assertEquals("switch to Claude", WakeWords.verifyHomophone("Hey Mata switch to Claude") {
+            "Hay Meta switched to Cloud"
+        })
+        assertTrue(VoiceSwitch.sameLocalRequest("switch to assistant too", "switch to shortcut 2"))
+        assertFalse(VoiceSwitch.sameLocalRequest("switch to assistant three", "switch to Gemini"))
+        assertTrue(VoiceSwitch.sameLocalRequest("which a system am I using", "what assistant am I using"))
+        assertNull(WakeWords.verifyHomophone("Hey Mata switch to Grok") { "Hay Meta switch to Groq" })
+        for (text in listOf("what time is it", "confirm switch", "send it", "send a WhatsApp message",
+            "switch to Claude and then open the camera", "change the subject")) {
+            assertNull(text, WakeWords.verifyHomophone("Hey Mata $text") { "Hay Meta $text" })
+        }
+        assertNull(WakeWords.afterWake("Hey metal, how are you?"))
+        assertEquals("can you hear me", WakeWords.afterWake("HeyMeta, can you hear me"))
+        assertTrue(WakeWords.stop("Stopped listening."))
     }
 
     @Test fun reusedAudioPortDoesNotRedirectAConversation() {

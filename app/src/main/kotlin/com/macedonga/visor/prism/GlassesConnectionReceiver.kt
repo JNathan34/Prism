@@ -35,6 +35,11 @@ class GlassesConnectionReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         val auto = AutoListen(app)
         val grant = auto.read() ?: return
+        // A reboot or APK update can leave an already-connected headset with no new ACL event.
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            if (!controller.state.value.active) checkForReminder(app, auto, grant)
+            return
+        }
         val device = IntentCompat.getParcelableExtra(intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
             ?: return
         if (headsetIdentity(device.address) != grant.headset.address) return
@@ -62,7 +67,12 @@ class GlassesConnectionReceiver : BroadcastReceiver() {
             })
             return
         }
-        if (lost || grant.paused || !auto.allowed()) return
+        if (!lost) checkForReminder(app, auto, grant)
+    }
+
+    private fun checkForReminder(app: Context, auto: AutoListen, grant: AutoGrant) {
+        if (grant.paused || !auto.allowed()) return
+        controller.reminderCheck?.cancel()
         val pending = goAsync()
         controller.reminderCheck = CoroutineScope(Dispatchers.Main.immediate).launch {
             try {

@@ -42,8 +42,7 @@ class PrismScreenTest {
             CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) {
                 VisorTheme {
                     PrismHome(current, { provider ->
-                        current = current.copy(route = if (provider == null) Route.META else Route.COMPANION,
-                            selected = provider, ready = provider != null)
+                        current = current.copy(route = Route.COMPANION, selected = provider, ready = true)
                     }, { opened = it }, { primary = true })
                 }
             }
@@ -61,14 +60,27 @@ class PrismScreenTest {
 
     @Test fun assistantAndNavigation() {
         home()
-        compose.onNodeWithText("Meta AI").assertIsSelected()
-        compose.onNodeWithText("Open Meta AI").assertIsDisplayed()
+        compose.onNodeWithText("ChatGPT").assertIsSelected()
+        compose.onNodeWithText("Set up Prism").assertIsDisplayed()
         picture("home")
         compose.onNodeWithText("ChatGPT").performClick()
         compose.onNodeWithText("ChatGPT").assertIsSelected()
-        compose.onNodeWithText("Talk to ChatGPT").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Continue setup").assertIsDisplayed().performClick()
         assertTrue(primary)
         picture("chatgpt")
+        compose.runOnIdle {
+            current = current.copy(calling = true, savedBluetooth = true, connected = true, handsFree = true,
+                automatic = true, phase = VoicePhase.ARMED, permissions = true)
+        }
+        compose.onNodeWithText("Say “Hey Meta”").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Pause listening").assertIsDisplayed()
+        compose.onNodeWithText("Voice and speed").assertIsDisplayed()
+        picture("active")
+        compose.onNodeWithText("Meta AI").performClick().assertIsSelected()
+        compose.onNodeWithText("Meta AI · Iris").assertIsDisplayed()
+        compose.runOnIdle {
+            current = current.copy(calling = false, handsFree = false, automatic = false, phase = VoicePhase.IDLE)
+        }
         compose.onNodeWithText("WhatsApp").performClick()
         assertEquals(MessagesKey, opened)
         compose.onNodeWithText("All assistants").performClick()
@@ -85,7 +97,7 @@ class PrismScreenTest {
     @Test @Config(qualifiers = "w375dp-h730dp-port-xhdpi")
     fun compactScreen() {
         home()
-        compose.onNodeWithText("Open Meta AI").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Set up Prism").performScrollTo().assertIsDisplayed()
         picture("compact")
     }
 
@@ -93,7 +105,7 @@ class PrismScreenTest {
     fun landscape() {
         home()
         compose.onNodeWithText("Claude").performScrollTo().performClick()
-        compose.onNodeWithText("Talk to Claude").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Continue setup").performScrollTo().assertIsDisplayed()
         picture("landscape")
     }
 
@@ -101,7 +113,7 @@ class PrismScreenTest {
     fun largeType() {
         home(2f)
         compose.onNodeWithText("Gemini").performScrollTo().performClick()
-        compose.onNodeWithText("Talk to Gemini").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Continue setup").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("WhatsApp").assertIsDisplayed()
         picture("large-type")
     }
@@ -109,7 +121,7 @@ class PrismScreenTest {
     @Test @Config(qualifiers = "w850dp-h1250dp-port-mdpi")
     fun tablet() {
         home()
-        compose.onNodeWithText("Open Meta AI").assertIsDisplayed()
+        compose.onNodeWithText("Set up Prism").assertIsDisplayed()
         picture("tablet")
     }
 

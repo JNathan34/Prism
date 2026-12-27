@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prism_local_network">Rete locale</string>
+    <string name="prism_local_network_why">Collegati al tuo computer o server di IA tramite Wi-Fi.</string>
+    <string name="prism_phone_camera">Fotocamera del telefono</string>
+    <string name="prism_phone_camera_why">Scansiona un codice per collegare un computer a Prism.</string>
+</resources>

@@ -1,11 +1,9 @@
 package com.macedonga.visor.setup
 
-import android.Manifest
 import android.app.Activity
 import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.content.Intent
-import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -46,8 +44,7 @@ import com.macedonga.visor.core.session.LinkState
 import com.macedonga.visor.log.EventLog
 import com.macedonga.visor.login.MetaLogin
 import com.macedonga.visor.settings.Need
-import com.macedonga.visor.settings.openAppPage
-import com.macedonga.visor.settings.openListenerPage
+import com.macedonga.visor.prism.LocalPermissionRequests
 import com.macedonga.visor.shared.BandModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -324,21 +321,13 @@ fun OnboardingRoute(
     model: OnboardingViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
-    val activity = LocalActivity.current
+    val access = LocalPermissionRequests.current
     var tick by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
         tick++
         onPauseOrDispose { }
     }
     val given = remember(tick) { ASKED.filter { it.granted(context) }.toSet() }
-    var asking by remember { mutableStateOf<Need?>(null) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        val need = asking
-        // Refused for good, Android asks no more: Visor's own page is the way left.
-        val refused = need == Need.NEARBY && Need.NEARBY.ask(context).none { result[it] == true }
-        if (refused && activity?.shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_SCAN) == false) openAppPage(context)
-        tick++
-    }
     var afterBluetooth by remember { mutableStateOf<(() -> Unit)?>(null) }
     val enable = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == Activity.RESULT_OK) afterBluetooth?.invoke()
@@ -356,10 +345,7 @@ fun OnboardingRoute(
         SetupHost(
             asks = asks,
             onAsk = { ask ->
-                val need = Need.valueOf(ask.id)
-                asking = need
-                val wanted = need.ask(context) + if (need == Need.NEARBY) Need.WIFI.ask(context) else emptyArray()
-                if (wanted.isEmpty()) openListenerPage(context) else launcher.launch(wanted)
+                access.request(Need.valueOf(ask.id)) { tick++ }
             },
             onLogin = onLogin,
             onRestore = onRestore,

@@ -24,15 +24,21 @@ internal sealed interface WakeEvent {
 /** Only called after the acoustic keyword gate. Never treat an arbitrary transcript as a wake event. */
 internal object WakeWords {
     private const val BOUNDARY = """(?=$|[\s,.!?…:;-]|wh?ats?app)[\s,.!?…:;-]*"""
-    private val clear = Regex("""^(?:(?:hey|he|a)[,\s]+meta|ameta)""" + BOUNDARY, RegexOption.IGNORE_CASE)
+    private val clear = Regex("""^(?:(?:hey|he|a)[,\s]+meta|ameta|heymeta)""" + BOUNDARY, RegexOption.IGNORE_CASE)
     private val similar = Regex(
-        """^(?:pay meta|(?:hey|he|a|they)[,\s]+(?:met a|metal|matter|met her)|a(?:merita|merta|mena?|mer(?: to)?))""" + BOUNDARY,
+        """^(?:pay meta|(?:hey|he|a|they)[,\s]+(?:met a|matter|met her)|a(?:merita|merta|mena?|mer(?: to)?))""" + BOUNDARY,
         RegexOption.IGNORE_CASE,
     )
     private val request = Regex(
-        """^(?:what|when|where|who|why|which|how|can|could|would|will|should|is|are|do|does|did|tell|explain|give|find|help|show|switch|change|stop|end|cancel|send|reply|replied|message|text|wh?ats?app)\b""",
+        """^(?:what|when|where|who|why|which|how|can|could|would|will|should|is|are|do|does|did|tell|explain|give|find|help|show|list|switch(?:ed)?|changed?|stop(?:ped)?|end|cancel|send|reply|replied|message|text|wh?ats?app)\b""",
         RegexOption.IGNORE_CASE,
     )
+    // Require corroboration before accepting alternative spellings from call audio.
+    private val ambiguous = Regex(
+        """^(?:hay[,\s]+(?:meta|metta)|(?:hey|he)[,\s]+(?:metta|meda|meada|mata|merta)|pay matter)""" + BOUNDARY,
+        RegexOption.IGNORE_CASE,
+    )
+    private val switchHint = Regex("""^[\p{L}, ]{2,16} (?:switch(?:ed)?|change)\b""", RegexOption.IGNORE_CASE)
     private val meter = Regex("""^(?:hey|he|a)[,\s]+meter\b""", RegexOption.IGNORE_CASE)
     private val unclearSolo = Regex("""^(?:amena|amerta|pay meta)[.,!?]*$""", RegexOption.IGNORE_CASE)
     private val appName = Regex(
@@ -54,10 +60,31 @@ internal object WakeWords {
             val again = repeat().trim()
             return if (clear.matches(again)) "" else null
         }
-        if (!meter.containsMatchIn(text)) return afterWake(text)
-        // Change the leading silence for a second decode. Only a clear “Meta” can override “meter”.
+        afterWake(text)?.let { return it }
+        // No general retry for arbitrary speech. A second decode must hear a clear wake for a
+        // general question. Never promote an uncertain follow-up or confirmation into a command.
+        val meterSound = meter.containsMatchIn(text)
+        val possible = ambiguous.containsMatchIn(text)
+        val switchOnly = switchHint.containsMatchIn(text)
+        if (!meterSound && !possible && !switchOnly) return null
         val other = repeat().trim()
-        return if (clear.containsMatchIn(other)) afterWake(other) else null
+        if (!clear.containsMatchIn(other)) {
+            // Two near spellings can only lead to a recognised local query or a switch proposal.
+            // Neither a general question nor a confirmation can pass through this branch.
+            val a = ambiguous.find(text) ?: return null
+            val b = ambiguous.find(other) ?: return null
+            val first = text.substring(a.range.last + 1).trim()
+            val second = other.substring(b.range.last + 1).trim()
+            return first.takeIf { VoiceSwitch.sameLocalRequest(it, second) }
+        }
+        val words = afterWake(other) ?: return null
+        return words.takeIf {
+            when {
+                meterSound -> true
+                possible -> request.containsMatchIn(it)
+                else -> it.startsWith("switch", true) || it.startsWith("change ", true)
+            }
+        }
     }
 
     /** Retry an uncertain app name, never a confirmation, a recipient or a message body. */
@@ -74,7 +101,7 @@ internal object WakeWords {
     }
 
     fun stop(words: String) = words.trim().lowercase().trimEnd('.', '!', '?') in
-        setOf("stop listening", "end session", "end the session", "stop hands free", "stop hands-free")
+        setOf("stop listening", "stopped listening", "end session", "end the session", "stop hands free", "stop hands-free")
 }
 
 /**
@@ -85,7 +112,7 @@ internal object WakeWords {
 internal class WakeEngine(
     private val assets: AssetManager?, private val root: String = "voice", keywords: String = root + "/keywords.txt",
 ) : AutoCloseable {
-    private enum class Stage { OFF, ARMED, FIRST, ASK, LOCAL }
+    private enum class Stage { OFF, ARMED, FIRST, ASK, LOCAL, TALK }
     private var stage = Stage.OFF
     private var elapsed = 0
     private var quiet = 0
@@ -97,6 +124,15 @@ internal class WakeEngine(
     private val frame = FloatArray(320)
     private val features = FeatureConfig(sampleRate = RATE, featureDim = 80)
     private var keywordStream: OnlineStream? = null
+    // Only used after wake detection or in a conversation started by the user. Keep one second
+    // of recent VAD input so we can decode earlier blocks while the person is still speaking.
+    private val recent = FloatArray(32 * window.size)
+    private val piece = FloatArray(4 * window.size)
+    private var received = 0
+    private var speaking = false
+    private var predictedStart = -1
+    private var decoded = 0
+    private var partial: OnlineStream? = null
     // Partial construction must release any models already created if a later one fails.
     @Suppress("UNNECESSARY_LATEINIT") private lateinit var spotter: KeywordSpotter
     @Suppress("UNNECESSARY_LATEINIT") private lateinit var recognizer: OnlineRecognizer
@@ -119,7 +155,7 @@ internal class WakeEngine(
             ))
             vad = Vad(assets, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(
                 model = root + "/silero_vad.onnx", threshold = .47f, minSilenceDuration = .46f,
-                minSpeechDuration = .13f, windowSize = 512, maxSpeechDuration = 17f,
+                minSpeechDuration = MIN_SPEECH.toFloat() / RATE, windowSize = 512, maxSpeechDuration = 17f,
             ), sampleRate = RATE, numThreads = 1))
             recognizer = OnlineRecognizer(assets, OnlineRecognizerConfig(
                 featConfig = features, modelConfig = model("english"), enableEndpoint = false,
@@ -144,15 +180,28 @@ internal class WakeEngine(
         elapsed = 0
         quiet = 0
         windowSize = 0
+        partial?.release()
+        partial = null
+        speaking = false
+        received = 0
+        predictedStart = -1
+        decoded = 0
+        recent.fill(0f)
+        piece.fill(0f)
         window.fill(0f)
         frame.fill(0f)
         ring.fill(0f)
     }
 
-    fun arm(localReply: Boolean = false) {
+    /** TALK is available only in a manual English conversation the user just started. */
+    fun arm(localReply: Boolean = false, handsFree: Boolean = true) {
         check(!closed)
         pause()
-        stage = if (localReply) Stage.LOCAL else Stage.ARMED
+        stage = when {
+            localReply -> Stage.LOCAL
+            handsFree -> Stage.ARMED
+            else -> Stage.TALK
+        }
     }
 
     fun feed(pcm: ShortArray): WakeEvent? {
@@ -216,7 +265,7 @@ internal class WakeEngine(
             vad.pop()
             // Discard a previous, already completed utterance in the pre-roll.
             if (stage == Stage.FIRST && segment.start + segment.samples.size < used - RATE) continue
-            val text = transcribe(segment.samples)
+            val text = transcribe(segment.samples, start = segment.start)
             if (text.isBlank()) continue
             val words = if (stage == Stage.FIRST) {
                 val question = WakeWords.verifyHomophone(text) { transcribe(segment.samples, 800) }
@@ -239,6 +288,9 @@ internal class WakeEngine(
             pause()
             return result
         }
+        // Manual Talk has a separate inactivity timer. Do not cut off the first syllable when
+        // the speaker starts talking near a periodic wake timeout.
+        if (stage == Stage.TALK) return null
         val wait = if (stage == Stage.LOCAL) 12 else 7
         if (elapsed > RATE * 19 || (elapsed > RATE * wait && !vad.isSpeechDetected())) {
             pause()
@@ -252,15 +304,56 @@ internal class WakeEngine(
         if (windowSize == window.size) {
             vad.acceptWaveform(window)
             windowSize = 0
+            advanceSpeech()
         }
     }
 
-    private fun transcribe(samples: FloatArray, lead: Int = 2500): String {
-        val stream = recognizer.createStream("")
+    /**
+     * The packaged Silero v4 detector includes the minimum speech duration and two windows
+     * before the onset. Keep over 460 ms back because VAD trims silence at the end. Predicting
+     * the segment is just a latency optimisation. Only use it after the final boundaries agree.
+     */
+    private fun advanceSpeech() {
+        window.copyInto(recent, received % recent.size)
+        received += window.size
+        if (!vad.isSpeechDetected()) {
+            speaking = false
+            return
+        }
+        if (!speaking) {
+            speaking = true
+            partial?.release()
+            partial = null
+            decoded = 0
+            predictedStart = (received - 2 * window.size - MIN_SPEECH).coerceAtLeast(0)
+        }
+        val available = received - predictedStart - decoded
+        if (available < RATE / 2 + piece.size) return
+        val offset = (predictedStart + decoded) % recent.size
+        val first = minOf(piece.size, recent.size - offset)
+        recent.copyInto(piece, 0, offset, offset + first)
+        if (first < piece.size) recent.copyInto(piece, first, 0, piece.size - first)
+        val stream = partial ?: recognizer.createStream("").also {
+            partial = it
+            it.acceptWaveform(FloatArray(ASR_LEAD), RATE)
+        }
+        stream.acceptWaveform(piece, RATE)
+        decoded += piece.size
+        while (recognizer.isReady(stream)) recognizer.decode(stream)
+    }
+
+    private fun transcribe(samples: FloatArray, lead: Int = ASR_LEAD, start: Long = -1L): String {
+        val prepared = partial?.takeIf {
+            start >= 0 && start == predictedStart.toLong() && decoded <= samples.size && lead == ASR_LEAD
+        }
+        if (prepared != null) partial = null
+        val stream = prepared ?: recognizer.createStream("")
         try {
             // Kroko needs a complete final decoding chunk. Pad in memory, never wait on the user.
-            val audio = FloatArray(lead + samples.size + 28800)
-            samples.copyInto(audio, lead)
+            val skip = if (prepared == null) 0 else decoded
+            val pad = if (prepared == null) lead else 0
+            val audio = FloatArray(pad + samples.size - skip + 28800)
+            samples.copyInto(audio, pad, skip)
             stream.acceptWaveform(audio, RATE)
             stream.inputFinished()
             while (recognizer.isReady(stream)) recognizer.decode(stream)
@@ -281,6 +374,8 @@ internal class WakeEngine(
 
     private companion object {
         const val RATE = 16000
+        const val ASR_LEAD = 2500
+        const val MIN_SPEECH = 2080 // 130 ms at 16 kHz
         const val HOP = RATE / 100
         const val QUIET_PEAK = 160 // Under -46 dBFS. Samples still stay in the local ring.
         const val LEAD = 6400 // 400 ms of past audio. No delay is added to the user's speech.

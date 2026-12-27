@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.macedonga.visor.prism
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import com.macedonga.visor.PhoneAccessKey
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.CircularProgressIndicator
@@ -19,7 +18,6 @@ import androidx.navigation3.runtime.NavKey
 import com.macedonga.visor.R
 import com.macedonga.visor.core.design.Visor
 import com.macedonga.visor.settings.Need
-import com.macedonga.visor.settings.openAppPage
 import com.macedonga.visor.setup.BondFailed
 import com.macedonga.visor.setup.NearbyPair
 import com.macedonga.visor.ui.VisorIcons as Icons
@@ -39,7 +37,6 @@ internal fun BluetoothPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
     var foreground by remember { mutableStateOf(false) }
     var allowed by remember { mutableStateOf(Need.NEARBY.granted(context)) }
     var on by remember { mutableStateOf(false) }
-    var denied by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var pairing by remember { mutableStateOf<NearbyPair?>(null) }
     var seen by remember { mutableStateOf(emptyList<NearbyPair>()) }
@@ -49,15 +46,9 @@ internal fun BluetoothPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
     fun refresh() {
         allowed = Need.NEARBY.granted(context)
         on = allowed && runCatching { nearby.enabled }.getOrDefault(false)
-        if (allowed) denied = false
         if (!on) { scanning = false; seen = emptyList() }
         audio = if (on) audioChoices(context).filter { it.bluetooth } else emptyList()
         bonded = if (on) nearby.bonded() else emptyList()
-    }
-    val access = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        refresh()
-        denied = !allowed
-        if (on) scanning = true
     }
     LifecycleResumeEffect(Unit) {
         foreground = true
@@ -95,6 +86,8 @@ internal fun BluetoothPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
                 val identity = nearby.bond(selected.address)
                 if (!view.headset.save(identity, selected.name)) {
                     status = "Select the connected audio device below."
+                } else {
+                    open(PhoneAccessKey)
                 }
                 seen = emptyList()
             } catch (cancel: CancellationException) {
@@ -137,7 +130,7 @@ internal fun BluetoothPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
                     tint = if (ready != null) Mint else Ice)
             }
             if (ready != null) {
-                Action("Set up “Hey Meta”", icon = Icons.Voice) { open(HandsFreeKey) }
+                Action("Continue setup", icon = Icons.Voice) { open(PhoneAccessKey) }
             } else if (on) {
                 Note("Turn on Calls for the glasses in Bluetooth settings. If Samsung lists a different audio connection, select it below.")
                 Action("Bluetooth settings", icon = Icons.Settings) { context.openBluetooth() }
@@ -155,7 +148,7 @@ internal fun BluetoothPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
                             scanning = false
                             status = ""
                             view.chooseAudio(device)
-                            open(HandsFreeKey)
+                            open(if (device.identity == null) HandsFreeKey else PhoneAccessKey)
                         } else refresh()
                     }
                 }
@@ -168,9 +161,8 @@ internal fun BluetoothPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
         }
         when {
             !allowed -> {
-                Action("Allow Nearby devices", icon = Icons.Glasses) { access.launch(Need.NEARBY.ask(context)) }
+                Action("Setup & permissions", icon = Icons.Shield) { open(PhoneAccessKey) }
                 Note("Prism needs Bluetooth access to find and pair your glasses. The microphone stays off during setup.")
-                if (denied) Action("Open app permissions", primary = false) { openAppPage(context) }
             }
             !on -> Action("Turn on Bluetooth", icon = Icons.Plug) { context.openBluetooth() }
             else -> {
@@ -206,6 +198,6 @@ internal fun BluetoothPage(view: PrismViewModel, open: (NavKey) -> Unit, back: (
             status = ""
             view.headset.forget()
         }
-        Note("Bluetooth handles voice. Brand-new glasses may need activation in Meta AI first. Keep Meta AI for camera imports and updates.")
+        Note("Prism pairs for Bluetooth calls. New glasses may need initial activation by Meta before they appear here.")
     }
 }

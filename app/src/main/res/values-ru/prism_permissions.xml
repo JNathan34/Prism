@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prism_local_network">Локальная сеть</string>
+    <string name="prism_local_network_why">Подключение к вашему компьютеру или серверу ИИ по Wi-Fi.</string>
+    <string name="prism_phone_camera">Камера телефона</string>
+    <string name="prism_phone_camera_why">Сканирование кода для подключения компьютера к Prism.</string>
+</resources>

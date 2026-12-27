@@ -17,14 +17,19 @@ internal actual class Loopback(private val server: ServerSocket) {
         try {
             withContext(Dispatchers.IO) {
                 var target = ""
-                while (!target.startsWith(path)) {
+                while (target.substringBefore('?') != path) {
                     target = server.accept().use { socket ->
-                        val line = socket.getInputStream().bufferedReader().readLine().orEmpty()
+                        socket.soTimeout = 2500
+                        val line = try {
+                            socket.getInputStream().bufferedReader().readLine().orEmpty()
+                        } catch (_: java.net.SocketTimeoutException) { return@use "" }
+                        val request = line.takeIf { it.startsWith("GET ") }?.split(' ')?.getOrNull(1).orEmpty()
                         socket.getOutputStream().apply {
-                            write(LOOPBACK_ANSWER)
+                            write(if (request.substringBefore('?') == path) LOOPBACK_ANSWER else
+                                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encodeToByteArray())
                             flush()
                         }
-                        line.split(' ').getOrNull(1).orEmpty()
+                        request
                     }
                 }
                 "http://127.0.0.1:$port$target"

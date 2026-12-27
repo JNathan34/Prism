@@ -30,33 +30,47 @@ internal fun OptionsPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
     val config by view.store.config.collectAsStateWithLifecycle()
     val active by view.talk.state.collectAsStateWithLifecycle()
     val direct = route == Route.DIRECT
+    val context = LocalContext.current
+    val voice = remember(config.provider) { VoiceStyle.read(context, config.provider) }
     Page("Settings", back) {
         Group {
-            Detail(Icons.Voice, "Assistant", if (route == Route.META) "Meta AI" else config.provider.label) { open(ProvidersKey) }
+            Detail(Icons.Shield, "Setup & permissions", "Bluetooth, microphone and background access") { open(PhoneAccessKey) }
             Rule()
-            Detail(Icons.Plug, "${config.provider.label} connection", "Sign-in and model selection") { open(AccountKey) }
+            Detail(Icons.Glasses, "Glasses", if (direct) "Direct control" else LocalStyle.current.deviceName) { open(DevicesKey) }
+            Rule()
+            Detail(Icons.Ear, "Hands-free", if (active.automatic) "Listen on connect · On" else "Set up “Hey Meta”") {
+                open(if (active.active) VoiceKey else HandsFreeKey)
+            }
+        }
+        Section("Your assistant")
+        Group {
+            Detail(Icons.Voice, "Choose an assistant", config.provider.label) { open(ProvidersKey) }
+            Rule()
+            Detail(Icons.Plug, "Account & model", config.provider.label + " · Sign-in and connection") {
+                view.mode.selectProvider(config.provider)
+                open(AccountKey)
+            }
+            Rule()
+            Detail(Icons.Speaker, "Voice and speed", voice.voice.title + " · " + voice.pace + "%") { open(SoundKey) }
+            Rule()
+            Detail(Icons.Settings, "Customise Prism", "Colour, glasses name, buttons and replies") { open(StyleKey) }
             Rule()
             Detail(Icons.Mic, "Talk", if (active.active) "Return to voice session" else "Audio device and live voice") { open(VoiceKey) }
-            Rule()
-            Detail(Icons.Ear, "Hands-free", "Local “Hey Meta” and Bluetooth audio") { open(if (active.active) VoiceKey else HandsFreeKey) }
-            Rule()
-            Detail(Icons.Settings, "Advanced assistant settings", "Languages, voice, instructions and tools") { open(AssistantSettingsKey) }
         }
+        Section("More")
         Group {
-            Detail(Icons.Glasses, "Glasses", if (direct) "Managed by Prism" else "Managed by Meta AI") { open(DevicesKey) }
-            Rule()
-            Detail(Icons.Chat, "WhatsApp", "Drafts, replies and linked devices", tint = Mint) { open(MessagesKey) }
+            Detail(Icons.Chat, "WhatsApp", "Drafts, replies and linked devices", tint = Mint,
+                trailing = { WhatsAppMark(30.dp) }) { open(MessagesKey) }
             Rule()
             Detail(Icons.Gallery, "Photos and videos") { open(LibraryKey) }
+            Rule()
+            Detail(Icons.Lines, "Assistant conversations") { open(MetaAiKey) }
             if (direct) {
                 Rule()
                 Detail(Icons.Touch, "Glasses controls", "Capture, notifications, touch and connectivity") { open(SettingsKey) }
             }
-        }
-        Group {
-            Detail(Icons.Shield, "Phone permissions") { open(PhoneAccessKey) }
             Rule()
-            Detail(Icons.Lines, "Assistant conversations") { open(MetaAiKey) }
+            Detail(Icons.Code, "Advanced assistant settings", "Languages, live audio and tools") { open(AssistantSettingsKey) }
             Rule()
             Detail(Icons.Info, "About Prism", "Version ${BuildConfig.VERSION_NAME}") { open(CreditsKey) }
         }
@@ -65,21 +79,13 @@ internal fun OptionsPage(view: PrismViewModel, open: (NavKey) -> Unit, back: () 
 
 @Composable
 internal fun LibraryPage(open: (NavKey) -> Unit, back: () -> Unit) {
-    val context = LocalContext.current
     Page("Photos and videos", back) {
         Group {
-            Detail(Icons.Camera, "Import with Meta AI", "For glasses managed by the official app.") {
-                context.launchApp(META_PACKAGE)
-            }
+            Detail(Icons.Gallery, "Prism gallery", "Photos and videos already imported into Prism.") { open(MediaKey) }
             Rule()
-            Detail(Icons.Gallery, "Prism gallery", "View photos and videos imported with Prism.") { open(MediaKey) }
-            Rule()
-            Detail(Icons.Phone, "Phone gallery", "Open your saved pictures and videos.") {
-                context.launchSafely(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY))
-            }
+            Detail(Icons.Glasses, "Manage glasses", "Check direct control and imports.") { open(DevicesKey) }
         }
-        Note("The capture button works on the glasses. Import in the app that manages them. Finish any transfers before changing apps.")
-        Action("Manage glasses", primary = false, icon = Icons.Glasses) { open(DevicesKey) }
+        Note("You can still use the glasses’ capture button. Bluetooth call audio alone cannot transfer pictures or video.")
     }
 }
 
@@ -103,18 +109,20 @@ internal fun CreditsPage(open: (NavKey) -> Unit, back: () -> Unit) {
             Detail(Icons.Archive, "Licences and notices", "GNU AGPL v3 · Prism source accompanies the installer.") { open(NoticesKey) }
         }
         Section("Your data")
-        Note("Hands-free recognises English locally and sends questions as text to your assistant. Talk keeps recent turns in memory for the session. Your chosen provider and Android speech services may process voice or text. The glasses assistant has separate history and memory settings.")
-        Note("Voice sessions stop on loss of the selected audio route, after 90 seconds of inactivity or after 15 minutes. An optional linked device keeps its session on this phone until unlinked.")
-        Note("Prism is provided without warranty. Use the official app for firmware updates and for Meta’s own account integrations.")
+        Note("Hands-free and English Talk recognise speech on this phone and send questions as text. Recent turns stay in memory for the session. Live shares audio. Other Talk languages use Android speech services. Direct control has separate history settings.")
+        Note("Talk sessions stop after 90 seconds of inactivity or 15 minutes total. Listen on connect keeps monitoring with the mic off between connections. An optional linked device keeps its session on this phone until unlinked.")
+        Note("Prism is provided without warranty. Bluetooth pairing does not include Meta firmware updates or factory activation.")
     }
 }
 
 @Composable
-internal fun NoticesPage(back: () -> Unit) {
+internal fun NoticesPage(back: () -> Unit, voiceOnly: Boolean = false) {
     val context = LocalContext.current
     val notices by produceState<List<String>>(emptyList()) {
         value = withContext(Dispatchers.IO) {
-            listOf("agpl-3.0.txt", "inter-ofl.txt", "linked-device.txt", "voice.txt").flatMap { file ->
+            val files = if (voiceOnly) listOf("supertonic.txt")
+                else listOf("agpl-3.0.txt", "brands.txt", "inter-ofl.txt", "linked-device.txt", "voice.txt", "supertonic.txt")
+            files.flatMap { file ->
                 context.assets.open("licenses/$file").bufferedReader().use { it.readText() }
                     .split(Regex("\\r?\\n\\s*\\r?\\n")).filter(String::isNotBlank)
             }
@@ -122,7 +130,7 @@ internal fun NoticesPage(back: () -> Unit) {
     }
     Box(Modifier.fillMaxSize().background(Ink).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
-            Header("Licences and notices", back)
+            Header(if (voiceOnly) "Voice model terms" else "Licences and notices", back)
             LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(21.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(notices) { paragraph -> Text(paragraph, style = Visor.type.body, color = White, fontSize = 14.sp) }

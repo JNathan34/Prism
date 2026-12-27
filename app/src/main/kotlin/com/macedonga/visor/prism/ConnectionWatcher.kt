@@ -41,6 +41,7 @@ internal class ConnectionWatcher(
     private val bluetooth = context.getSystemService(BluetoothManager::class.java)
     private var closed = false
     private var withdrawnPort: Int? = null
+    private var profileUpdates: AutoCloseable? = null
     private var timer: Job? = null
     private val handler = Handler(Looper.getMainLooper())
     private val check = Runnable { reconcile() }
@@ -63,6 +64,7 @@ internal class ConnectionWatcher(
     fun start() {
         // Audio callbacks arrive when Samsung exposes or withdraws the call device, often later
         // than the classic Bluetooth connection event. Periodic reconciliation also covers missed events.
+        profileUpdates = (context.applicationContext as? com.macedonga.visor.VisorApp)?.classicCalls?.observe(::changed)
         audio.registerAudioDeviceCallback(callback, handler)
         audio.addOnModeChangedListener(context.mainExecutor, mode)
         ContextCompat.registerReceiver(context, privacy, IntentFilter(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED),
@@ -123,8 +125,15 @@ internal class ConnectionWatcher(
         timer?.cancel()
         val current = auto.read()
         if (current == null || grant.token != current.token || current.headset.address != grant.headset.address ||
-            !auto.allowed() || !authorised()) {
+            !auto.allowed()) {
             stop("Auto-listening ended. Check your saved glasses, assistant and permissions.")
+            return
+        }
+        // Switching accounts may involve a browser round trip. Release the microphone and keep
+        // the opt-in and its pause state. Recheck consent before every attempt to reopen audio.
+        if (!authorised()) {
+            waitFor(if (current.paused) Standby.PAUSED else Standby.SETUP)
+            timer = scope.launch { delay(8_000); changed() }
             return
         }
         val available = if (runCatching { bluetooth.adapter?.isEnabled }.getOrNull() == true)
@@ -141,7 +150,7 @@ internal class ConnectionWatcher(
             ConnectionStep.Keep -> Unit
             is ConnectionStep.Wait -> {
                 waitFor(step.status)
-                if (step.checkInMs != null) next = step.checkInMs
+                if (step.checkInMs != null) next = minOf(step.checkInMs, 8_000L)
                 else if (step.status == Standby.BUSY) next = 2_000L
             }
             is ConnectionStep.Open -> {
@@ -157,6 +166,8 @@ internal class ConnectionWatcher(
 
     override fun close() {
         closed = true
+        profileUpdates?.close()
+        profileUpdates = null
         timer?.cancel()
         handler.removeCallbacks(check)
         runCatching { context.unregisterReceiver(privacy) }

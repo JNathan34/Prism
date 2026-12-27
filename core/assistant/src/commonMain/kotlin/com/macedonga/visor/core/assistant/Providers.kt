@@ -66,6 +66,10 @@ enum class Provider(
         billing = "https://openrouter.ai/settings/credits",
     ),
     GROQ("Groq", "https://api.groq.com/openai/v1", "https://console.groq.com/keys", WebSearch.GROQ, billing = "https://console.groq.com/settings/billing"),
+    META(
+        "Meta AI", "https://api.meta.ai/v1", "https://dev.meta.ai/", null, "muse-ember-1.1",
+        billing = "https://dev.meta.ai/", audio = false,
+    ),
     OPENAI_COMPATIBLE("", "", "", null, liveDefaultVoice = "marin");
 
     /** Answers come over Chat Completions (when they do not search). */

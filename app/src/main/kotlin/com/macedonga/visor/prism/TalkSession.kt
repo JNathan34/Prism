@@ -41,6 +41,9 @@ internal interface AudioSession : AutoCloseable {
     fun muteChanged()
 }
 
+internal fun AssistantConfig.talkLocale(): Locale =
+    speechLanguage.takeIf(String::isNotBlank)?.let(Locale::forLanguageTag) ?: Locale.getDefault()
+
 /** One Bluetooth connection owns its recogniser, audio, replies and conversation history. */
 internal class TalkSession(
     private val context: Context,
@@ -53,10 +56,16 @@ internal class TalkSession(
     private val updateNotification: () -> Unit,
     private val finish: (String) -> Unit,
     private val lost: (String) -> Unit,
+    private val refreshSettings: (() -> Unit)? = null,
+    private val useNeural: Boolean = true,
     private val openAudio: (() -> Unit) -> SessionAudio = { VoiceAudio(context, source, it) },
     private val openWake: (CoroutineScope, (WakeEvent) -> Unit, () -> Unit) -> WakeInput = { owner, event, failed ->
         WakeListener(owner, context.assets, event, failed)
     },
+    private val openSpeaker: (CoroutineScope, SessionAudio, (String) -> Unit, (String) -> Unit, () -> Unit) -> NeuralSpeaker =
+        { owner, device, started, done, failed ->
+            NeuralSpeaker(owner, context, device.attributes, device::outputValid, started, done, failed)
+        },
 ) : AudioSession {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val screen get() = controller.current
@@ -68,11 +77,12 @@ internal class TalkSession(
     private var live: BluetoothLive? = null
     private var speaker: LiveSpeaker? = null
     private var tts: TextToSpeech? = null
+    private var voice: NeuralSpeaker? = null
     private var job: Job? = null
     private var turn = 0
     private val pending = mutableSetOf<String>()
     private val recent = ArrayDeque<Exchange>()
-    private val switching by lazy { VoiceSwitch(config) }
+    private val switching by lazy { VoiceSwitch(config, shortcuts = { Personalisation.read(context).shortcuts(it) }) }
     private var selectedAssistant: AssistantConfig? = null
     private var applyingSwitch = false
     private var first = false
@@ -93,7 +103,7 @@ internal class TalkSession(
             listener?.pause()
             cancelLocal()
         }
-        if (ready && screen.value.phase in setOf(VoicePhase.ARMED, VoicePhase.LISTENING)) armWake()
+        if (ready && screen.value.phase in setOf(VoicePhase.ARMED, VoicePhase.LISTENING)) armInput()
         updateNotification()
     }
 
@@ -117,17 +127,20 @@ internal class TalkSession(
         route = device
         val opened = now()
         lastActivity = opened
-        if (wake != null) {
+        val offline = !useLive && (wake != null || chosen.talkLocale().language == "en")
+        if (offline) {
             listener = openWake(scope, ::onWakeEvent) {
-                end("Offline speech was interrupted. Restart hands-free mode.")
+                interrupted("Offline speech was interrupted. Check the glasses connection.")
             }
         }
         if (!offlineTest) scope.launch {
             combine(config.config, config.consent) { _, _ -> Unit }.collect {
                 val current = config.config.value
                 val provider = if (useLive) current.liveService else current.service
-                if (!applyingSwitch && (current != selectedAssistant || provider == null || !config.allows(provider)))
-                    end("Assistant settings changed. Start a new conversation.")
+                if (!applyingSwitch && (current != selectedAssistant || provider == null || !config.allows(provider))) {
+                    if (screen.value.automatic && refreshSettings != null) refreshSettings.invoke()
+                    else end("Assistant settings changed. Start a new conversation.")
+                }
             }
         }
         scope.launch {
@@ -144,18 +157,18 @@ internal class TalkSession(
                     audio.await()
                 }
                 if (closing || !screen.value.active) return@launch
-                if (wake == null) {
+                if (!offline) {
                     ready = true
                     screen.update { it.copy(phase = VoicePhase.LISTENING) }
                 }
                 var frame = 0
                 audioOperation {
                     device.capture { block, peak ->
-                        if (wake != null && frame == 0) scope.launch {
+                        if (offline && frame == 0) scope.launch {
                             // Announce readiness only after capture verifies the actual Bluetooth microphone.
                             ready = true
-                            armWake()
-                            if (!screen.value.muted) tone()
+                            armInput()
+                            if (wake != null && !screen.value.muted) tone()
                         }
                         val s = screen.value
                         if (closing || !s.active || s.waiting) return@capture
@@ -165,7 +178,7 @@ internal class TalkSession(
                             else it.copy(level = if (send) (peak / 110).coerceAtMost(100) else 0)
                         }
                         if (useLive) live?.input(if (send) block else ShortArray(block.size))
-                        else if (wake != null) {
+                        else if (offline) {
                             if (!s.muted && (s.phase == VoicePhase.ARMED || s.phase == VoicePhase.LISTENING))
                                 listener?.feed(block)
                         } else ears?.hearPcm(if (send) block else ShortArray(block.size))
@@ -176,7 +189,8 @@ internal class TalkSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                end(if (useLive) "Live audio couldn’t start. Check the live model, key and Bluetooth route."
+                if (screen.value.automatic) interrupted("Offline voice couldn’t start. Retrying.")
+                else end(if (useLive) "Live audio couldn’t start. Check the live model, key and Bluetooth route."
                     else (e as? IllegalStateException)?.message?.take(140) ?: "Couldn’t use this audio device.")
             }
         }
@@ -211,15 +225,36 @@ internal class TalkSession(
         call.start()
     }
 
-    private suspend fun openTurns() {
+    private fun speechStarted(id: String) {
+        scope.launch {
+            if (id !in pending || closing) return@launch
+            val ms = if (first) now() - askedAt else screen.value.firstSoundMs
+            first = false
+            screen.update { it.copy(phase = VoicePhase.SPEAKING, firstSoundMs = ms) }
+        }
+    }
+
+    private fun speechFinished(id: String) {
+        scope.launch { if (pending.remove(id) && pending.isEmpty() && finished) listenAgain() }
+    }
+
+    private fun speak(text: String, id: String, flush: Boolean = false): Boolean {
+        val output = voice
+        if (output != null) {
+            if (flush) output.stop()
+            return output.speak(id, text, VoiceStyle.read(context, config.config.value.provider))
+        }
+        val queue = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+        return tts?.speak(text, queue, null, id) == TextToSpeech.SUCCESS
+    }
+
+    /** Keep the phone's installed voices available for other Talk languages. */
+    private suspend fun openAndroidVoice(locale: Locale) {
         val initialised = CompletableDeferred<Boolean>()
         val synth = TextToSpeech(context) { initialised.complete(it == TextToSpeech.SUCCESS) }
         tts = synth
         check(withTimeoutOrNull(7500) { initialised.await() } == true) { "Set a text-to-speech engine in Android settings." }
         synth.setAudioAttributes(requireNotNull(route).attributes)
-        val locale = if (listener != null) Locale.getDefault().takeIf { it.language == "en" } ?: Locale.UK
-        else config.config.value.speechLanguage.takeIf(String::isNotBlank)
-            ?.let(Locale::forLanguageTag) ?: Locale.getDefault()
         synth.language = locale
         val voices = synth.voices.orEmpty().filter {
             !it.isNetworkConnectionRequired && it.locale.language == locale.language &&
@@ -231,23 +266,25 @@ internal class TalkSession(
         } else if (selected != null) synth.voice = selected
         synth.setSpeechRate(1.06f)
         synth.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String) {
-                scope.launch {
-                    if (utteranceId !in pending || closing) return@launch
-                    val ms = if (first) now() - askedAt else screen.value.firstSoundMs
-                    first = false
-                    screen.update { it.copy(phase = VoicePhase.SPEAKING, firstSoundMs = ms) }
-                }
-            }
-            override fun onDone(utteranceId: String) {
-                scope.launch { if (pending.remove(utteranceId) && pending.isEmpty() && finished) listenAgain() }
-            }
+            override fun onStart(utteranceId: String) = speechStarted(utteranceId)
+            override fun onDone(utteranceId: String) = speechFinished(utteranceId)
             @Deprecated("Legacy TTS errors")
             override fun onError(utteranceId: String) {
                 scope.launch { if (utteranceId in pending) end("Speech playback failed. Check your Android voice.") }
             }
         })
-        // Hands-free must never open or feed Android's (potentially networked) recogniser.
+    }
+
+    private suspend fun openTurns() {
+        val locale = if (screen.value.handsFree) Locale.getDefault().takeIf { it.language == "en" } ?: Locale.UK
+        else config.config.value.talkLocale()
+        if (useNeural && locale.language == "en") {
+            val device = requireNotNull(route)
+            voice = openSpeaker(scope, device, ::speechStarted, ::speechFinished) {
+                interrupted("Voice playback stopped. Check your audio connection.")
+            }
+        } else openAndroidVoice(locale)
+        // English speech stays on the phone. Never start a second recogniser alongside the local one.
         if (listener != null) return
         val input = GlassesEars(context, locale, pcmOnly = true, onUtterance = { text, _, _ ->
             scope.launch {
@@ -270,19 +307,21 @@ internal class TalkSession(
         switching.clear()
     }
 
-    private fun armWake() {
+    private fun armInput() {
         if (!ready || closing || !screen.value.active) return
         if (screen.value.muted) cancelLocal()
         val local = !screen.value.testOnly && (messages.awaitingSpeech(Origin.TALK) || switching.waiting())
-        screen.update { it.copy(phase = if (local) VoicePhase.LISTENING else VoicePhase.ARMED, level = 0) }
+        val wake = screen.value.handsFree
+        screen.update { it.copy(phase = if (wake && !local) VoicePhase.ARMED else VoicePhase.LISTENING, level = 0) }
         if (!screen.value.muted) {
-            listener?.listen(local)
+            listener?.listen(local, handsFree = wake)
             if (local) tone()
         }
         updateNotification()
     }
 
     private fun tone() {
+        if (!Personalisation.read(context).chimes) return
         runCatching {
             if (signal == null) signal = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 30)
             signal?.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
@@ -298,11 +337,11 @@ internal class TalkSession(
             WakeEvent.Prompt -> tone()
             WakeEvent.Expired -> {
                 cancelLocal()
-                armWake()
+                armInput()
             }
             is WakeEvent.Question -> {
                 listener?.pause()
-                if (WakeWords.stop(event.words)) end("Hands-free session ended.")
+                if (WakeWords.stop(event.words)) end(if (screen.value.handsFree) "Hands-free session ended." else "Conversation ended.")
                 else respond(event.words, event.localOnly)
             }
         }
@@ -326,8 +365,8 @@ internal class TalkSession(
             for (sentence in buffer.feed(delta, last)) {
                 val piece = "$id-${seq++}"
                 pending.add(piece)
-                if (tts?.speak(sentence, TextToSpeech.QUEUE_ADD, null, piece) != TextToSpeech.SUCCESS) {
-                    end("Android couldn’t speak this answer.")
+                if (!speak(sentence, piece)) {
+                    interrupted("Couldn’t play the spoken answer.")
                     return
                 }
             }
@@ -398,8 +437,8 @@ internal class TalkSession(
         finished = true
         screen.update { it.copy(answer = problem, firstSoundMs = null) }
         // The normal utterance completion callback rearms the offline wake detector.
-        if (tts?.speak(problem, TextToSpeech.QUEUE_FLUSH, null, notice) != TextToSpeech.SUCCESS) {
-            end("Speech playback failed. Check your Android voice.")
+        if (!speak(problem, notice, flush = true)) {
+            interrupted("Couldn’t play the spoken answer.")
         }
     }
 
@@ -411,7 +450,7 @@ internal class TalkSession(
             rearm?.cancel()
             rearm = scope.launch {
                 delay(260) // flush the tail of the last spoken word on the Bluetooth link
-                armWake()
+                armInput()
             }
         }
     }
@@ -422,6 +461,7 @@ internal class TalkSession(
         switching.clear()
         pending.clear()
         tts?.stop()
+        voice?.stop()
         messages.cancelVoice(Origin.TALK)
         listenAgain()
     }
@@ -453,6 +493,7 @@ internal class TalkSession(
         closing = true
         scope.cancel()
         // Mic teardown must not depend on another app's TTS service or a live transport.
+        voice?.close()
         runCatching { tts?.stop() }
         runCatching { speaker?.cut() }
         route?.release()

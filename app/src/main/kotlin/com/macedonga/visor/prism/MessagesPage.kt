@@ -4,8 +4,6 @@ package com.macedonga.visor.prism
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,8 +21,6 @@ import androidx.navigation3.runtime.NavKey
 import com.macedonga.visor.PhoneAccessKey
 import com.macedonga.visor.core.design.Visor
 import com.macedonga.visor.settings.Need
-import com.macedonga.visor.settings.openAppPage
-import com.macedonga.visor.settings.openListenerPage
 import com.macedonga.visor.ui.VisorIcons as Icons
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -52,12 +48,7 @@ internal fun MessagesPage(view: PrismViewModel, open: (NavKey) -> Unit, back: ()
     var showLink by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     var contacts by remember { mutableStateOf(Need.CONTACTS.granted(context)) }
-    var denied by remember { mutableStateOf(false) }
     var listener by remember { mutableStateOf(Need.LISTENER.granted(context)) }
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        contacts = Need.CONTACTS.granted(context)
-        denied = !contacts
-    }
     fun refresh() {
         scope.launch {
             val latest = link.status()
@@ -119,7 +110,7 @@ internal fun MessagesPage(view: PrismViewModel, open: (NavKey) -> Unit, back: ()
             } finally { linkBusy = false }
         }
     }
-    Page("WhatsApp", back, { RoundAction(Icons.Share, "Open WhatsApp") { context.launchApp("com.whatsapp") } }) {
+    Page("WhatsApp", back, { Box(Modifier.padding(end = 12.dp)) { WhatsAppMark(32.dp) } }) {
         val item = draft
         if (item != null) {
             DraftPreview(item, busy, confirm = {
@@ -163,23 +154,16 @@ internal fun MessagesPage(view: PrismViewModel, open: (NavKey) -> Unit, back: ()
         Note("Try “Hey Meta, WhatsApp Alex saying I’m on my way.” For prompts, say “Hey Meta, send a WhatsApp message.” Listen to the readback before saying “send it” or “cancel”. Voice sending needs a linked device or an eligible notification. Live audio has no message commands.")
         if (route != Route.DIRECT) {
             Detail(Icons.Ear, "Hands-free with Prism", "Detect “Hey Meta” on this phone.") { open(HandsFreeKey) }
-            Detail(Icons.Glasses, "Use Meta AI", "End the Prism session and enable Meta’s wake phrase to use your official WhatsApp link.") {
-                context.launchApp(META_PACKAGE)
-            }
         }
         Group {
             Detail(Icons.People, if (contacts) "Contacts allowed" else "Use contact names",
                 if (contacts) "Names are matched on this phone." else "Optional if you use full phone numbers.") {
-                when {
-                    contacts -> open(PhoneAccessKey)
-                    denied -> openAppPage(context)
-                    else -> request.launch(Need.CONTACTS.ask(context))
-                }
+                open(PhoneAccessKey)
             }
             Rule()
             Detail(Icons.Bell, if (listener) "Notification access enabled" else "Reply to notifications",
                 "Say “reply to Alex on WhatsApp saying …” for a matching notification. Android grants access to notifications across apps.") {
-                if (listener) open(PhoneAccessKey) else openListenerPage(context)
+                open(PhoneAccessKey)
             }
         }
         Section("Linked device")

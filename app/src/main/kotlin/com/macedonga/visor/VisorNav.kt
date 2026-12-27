@@ -61,7 +61,6 @@ import com.macedonga.visor.settings.IntegrationScreen
 import com.macedonga.visor.settings.IntegrationsScreen
 import com.macedonga.visor.settings.LocalBack
 import com.macedonga.visor.settings.NotifyAppsScreen
-import com.macedonga.visor.settings.PhoneAccessScreen
 import com.macedonga.visor.settings.SettingsGroupScreen
 import com.macedonga.visor.settings.SettingsScreen
 import com.macedonga.visor.settings.TopicScreen
@@ -82,6 +81,11 @@ import kotlinx.coroutines.flow.Flow
 fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val backStack = rememberNavBackStack(PrismKey)
+    val permissions = remember { PermissionRequests() }
+    androidx.lifecycle.compose.LifecycleResumeEffect(prism) {
+        prism.talk.restoreWhenVisible()
+        onPauseOrDispose { }
+    }
     val stage = rememberStageHolder(false)
     val homeReturn = remember { HomeReturn() }
     fun hasStage(key: NavKey?) = key == HomeKey || key == SettingsKey || key == LiveKey ||
@@ -93,7 +97,11 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
             key is OnboardingKey && !context.directGlasses() -> DevicesKey
             else -> key
         }
-        if (backStack.lastOrNull() != next) backStack.add(next)
+        if ((next == PhoneAccessKey || next == PrismKey || next == ProvidersKey) && next in backStack) {
+            while (backStack.size > 1 && backStack.lastOrNull() != next) {
+                if (backStack.removeLastOrNull() == AccountKey) prism.accountClosed()
+            }
+        } else if (backStack.lastOrNull() != next) backStack.add(next)
     }
     // A notification, a launcher shortcut or the tile opens its place over whatever is showing.
     LaunchedEffect(Unit) {
@@ -117,6 +125,7 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
     val back: () -> Unit = {
         if (backStack.size > 1) {
             val leaving = backStack.removeLastOrNull()
+            if (leaving == AccountKey) prism.accountClosed()
             if (leaving is OnboardingKey && prism.pairs.stored.value.isNullOrEmpty()) {
                 prism.mode.switch(Route.COMPANION)
             }
@@ -124,6 +133,7 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
     }
     CompositionLocalProvider(
         LocalStage provides stage, LocalBack provides back,
+        LocalPermissionRequests provides permissions,
         LocalBackTaker provides { enabled, onBack -> androidx.activity.compose.BackHandler(enabled, onBack) },
         LocalSettingsDeck provides rememberSettingsDeck(),
     ) {
@@ -223,7 +233,12 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
                         )
                     }
                     entry<AboutKey> { AboutScreen() }
-                    entry<PhoneAccessKey> { PhoneAccessScreen() }
+                    entry<PhoneAccessKey> { PrismSetup(prism, open, back) { open(PrismKey) } }
+                    entry<MusicSettingsKey> { MusicSettings(back) }
+                    entry<SoundKey> { SoundPage(prism, open, back) }
+                    entry<StyleKey> { StylePage(prism, open, back) }
+                    entry<ButtonsKey> { ButtonsPage(back) }
+                    entry<VoiceTermsKey> { NoticesPage(back, voiceOnly = true) }
                     entry<ComputersKey> { ComputersScreen() }
                     entry<NotifyAppsKey> { NotifyAppsScreen() }
                     entry<PrompterKey> { PrompterRoute() }
@@ -265,6 +280,7 @@ fun VisorNav(opens: Flow<String>, onDemo: () -> Unit, prism: PrismViewModel = hi
                     }
                 },
             )
+            PermissionOverlay(permissions, prism, open)
         }
     }
 }

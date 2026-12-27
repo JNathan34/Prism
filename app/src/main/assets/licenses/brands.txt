@@ -1,0 +1,35 @@
+Product names and artwork
+
+Prism is an independent Android project. These names and marks belong to their respective owners and identify the assistants and messaging service you can choose. They do not indicate sponsorship or affiliation.
+
+The six app icons are from their publishers’ Google Play listings.
+
+ChatGPT · OpenAI
+https://play.google.com/store/apps/details?id=com.openai.chatgpt
+
+Meta AI · Meta
+https://play.google.com/store/apps/details?id=com.facebook.stella
+
+Gemini · Google
+https://play.google.com/store/apps/details?id=com.google.android.apps.bard
+
+Claude · Anthropic
+https://play.google.com/store/apps/details?id=com.anthropic.claude
+
+Grok · xAI
+https://play.google.com/store/apps/details?id=ai.x.grok
+
+WhatsApp · WhatsApp
+https://play.google.com/store/apps/details?id=com.whatsapp
+
+The OpenAI API tile uses the OpenAI Blossom from OpenAI’s brand assets.
+https://openai.com/brand/
+
+The OpenRouter glyph comes from OpenRouter.
+https://openrouter.ai/favicon/glyph.png
+
+The Groq tile uses the paths from Groq’s vector favicon.
+https://groq.com/favicon.svg
+
+The Wayfarer illustration comes from Visor’s matte graphite resource.
+https://github.com/macedonga/visor/blob/5a0525f2fbf21a1f806d998bfa961c0c296efa41/desktop/src/main/resources/glasses/matte_graphite_open.webp

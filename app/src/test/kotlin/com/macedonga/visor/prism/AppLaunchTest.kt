@@ -45,8 +45,9 @@ class AppLaunchTest {
     }
 
     @Test fun firstLaunchAndProviderConnection() {
-        ui.onNodeWithText("Meta AI").assertIsSelected()
-        ui.onNodeWithText("Open Meta AI").assertIsDisplayed()
+        ui.onNodeWithText("ChatGPT").assertIsSelected()
+        ui.onNodeWithText("Open Meta AI").assertDoesNotExist()
+        ui.onNodeWithText("Set up Prism").assertIsDisplayed()
         capture("launch")
         ui.onNodeWithText("ChatGPT").performClick()
         ui.onNodeWithText("Sign in with ChatGPT").assertIsDisplayed()
@@ -57,10 +58,22 @@ class AppLaunchTest {
             assertFalse(view.talk.state.value.active)
         }
         ui.onNodeWithContentDescription("Back").performClick()
-        ui.onNodeWithText("Set up ChatGPT").assertIsDisplayed()
+        ui.onNodeWithText("Set up Prism").assertIsDisplayed()
         ui.onNodeWithText("All assistants").performClick()
         ui.onNodeWithText("Choose an assistant").assertIsDisplayed()
         capture("providers")
+        ui.onNodeWithText("Groq").performScrollTo()
+        ui.onNodeWithText("Custom server").performScrollTo()
+        capture("providers-more")
+        ui.onNodeWithText("Meta AI").performScrollTo().performClick()
+        ui.onNodeWithText("Assistant account").assertIsDisplayed()
+        ui.onNodeWithText("API key").assertIsDisplayed()
+        ui.onNodeWithText("muse-ember-1.1").assertIsDisplayed()
+        ui.onNodeWithText("Get an API key").performScrollTo().assertIsDisplayed()
+        ui.runOnIdle {
+            assertEquals(Provider.META, ViewModelProvider(ui.activity)[PrismViewModel::class.java].store.config.value.provider)
+            assertNull(shadowOf(ui.activity).nextStartedActivity)
+        }
     }
 
     @Test fun noImplicitPairingOrMicrophoneAccess() {
@@ -68,7 +81,7 @@ class AppLaunchTest {
         ui.onNodeWithText("Ray-Ban Meta Wayfarer").assertIsDisplayed()
         capture("glasses")
         if (!canEnroll) {
-            ui.onNodeWithText("Use a Visor pairing").performScrollTo().performClick()
+            ui.onNodeWithText("Import pairing backup").performScrollTo().performClick()
             ui.onNodeWithText("Choose encrypted backup").performScrollTo().assertIsDisplayed()
             ui.runOnIdle { assertEquals(Route.META, savedRoute(ui.activity)) }
             ui.onNodeWithContentDescription("Back").performClick()
@@ -78,7 +91,7 @@ class AppLaunchTest {
         ui.onNodeWithText("Review message").assertIsNotEnabled()
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithContentDescription("Settings").performClick()
-        ui.onNodeWithText("Talk").performClick()
+        ui.onNodeWithText("Talk").performScrollTo().performClick()
         ui.onNodeWithText("Set up ChatGPT").assertIsDisplayed()
         ui.runOnIdle {
             val view = ViewModelProvider(ui.activity)[PrismViewModel::class.java]
@@ -89,22 +102,32 @@ class AppLaunchTest {
     }
 
     @Test fun newPhoneCanReachHandsFreeWithoutVisorOrPermissions() {
-        ui.onNodeWithText("Pair glasses with Prism").performScrollTo().performClick()
-        ui.onNodeWithText("Pair glasses").assertIsDisplayed()
-        ui.onNodeWithText("Allow Nearby devices").assertIsDisplayed()
-        ui.onNodeWithText("Use a Visor pairing").assertDoesNotExist()
-        capture("bluetooth")
+        ui.onNodeWithText("Set up Prism").performScrollTo().performClick()
+        ui.onNodeWithText("Setup & permissions").assertIsDisplayed()
+        ui.onNodeWithText("Nearby devices").assertIsDisplayed()
+        ui.onNodeWithText("Microphone").assertIsDisplayed()
+        ui.onNodeWithText("Notifications").assertIsDisplayed()
+        ui.onNodeWithText("Allow voice permissions").assertIsDisplayed()
+        ui.onNodeWithText("Import pairing backup").assertDoesNotExist()
+        capture("permissions")
+        ui.onNodeWithText("Optional permissions").performScrollTo().performClick()
+        ui.onNodeWithText("More device permissions").performScrollTo().assertIsDisplayed()
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Glasses").performClick()
         ui.onNodeWithText("Hands-free").performClick()
         ui.onNodeWithText("“Hey Meta”").assertIsDisplayed()
         ui.onNodeWithText("ChatGPT").assertIsDisplayed()
-        ui.onNodeWithText("30 min").assertIsSelected()
+        ui.onNodeWithText("Set up auto-listening").assertIsDisplayed()
+        ui.onNodeWithText("30 min").assertDoesNotExist()
         capture("handsfree")
+        ui.onNodeWithText("One-time session").performScrollTo().performClick()
+        ui.onNodeWithText("30 min").performScrollTo().assertIsSelected()
         ui.onNodeWithText("Until stopped").performClick().assertIsSelected()
         ui.onNodeWithText("Start listening").assertDoesNotExist()
-        ui.onNodeWithText("Choose glasses").performScrollTo().performClick()
+        ui.onAllNodesWithText("Choose glasses").onLast().performScrollTo().performClick()
         ui.onNodeWithText("Pair glasses").assertIsDisplayed()
+        ui.onNodeWithText("Setup & permissions").performScrollTo().assertIsDisplayed()
+        capture("bluetooth")
         ui.runOnIdle {
             val view = ViewModelProvider(ui.activity)[PrismViewModel::class.java]
             assertEquals(Route.META, view.mode.route.value)
@@ -125,23 +148,25 @@ class AppLaunchTest {
             ReflectionHelpers.setField(port, "mName", "Ray-Ban Meta 1234")
             shadowOf(app.getSystemService(AudioManager::class.java)).setAvailableCommunicationDevices(listOf(audio))
         }
+        ui.onNodeWithText("Glasses").performClick()
         ui.onNodeWithText("Pair glasses with Prism").performScrollTo().performClick()
         ui.onNodeWithText("Connected for calls").assertIsDisplayed()
         ui.onNodeWithText("Ray-Ban Meta 1234").performClick()
-        ui.onNodeWithText("Hands-free").assertIsDisplayed()
+        if (headsetIdentity(address) == null) ui.onNodeWithText("Hands-free").assertIsDisplayed()
+        else ui.onNodeWithText("Setup & permissions").assertIsDisplayed()
     }
 
     @Test fun connectedGlassesLeadToOfflineCheckAndChatGptWithoutTakingControl() {
         simulateCallAudio("AA:BB:CC:00:11:22")
-        ui.onNodeWithText("Bluetooth call audio connected").assertIsDisplayed()
-        ui.onNodeWithText("Test “Hey Meta” offline").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Connected for calls").assertIsDisplayed()
+        ui.onNodeWithText("Allow voice permissions").assertIsDisplayed()
         ui.runOnIdle {
             val view = ViewModelProvider(ui.activity)[PrismViewModel::class.java]
             assertEquals("AA:BB:CC:00:11:22", view.headset.target.value?.address)
             assertEquals(Route.META, savedRoute(ui.activity))
             assertFalse(view.talk.state.value.active)
         }
-        ui.onNodeWithText("Set up ChatGPT").performScrollTo().performClick()
+        ui.onNodeWithText("Connect your assistant").performScrollTo().performClick()
         ui.onNodeWithText("Sign in with ChatGPT").assertIsDisplayed()
         ui.runOnIdle { assertEquals(Route.COMPANION, savedRoute(ui.activity)) }
     }
@@ -169,17 +194,16 @@ class AppLaunchTest {
             view.store.answer(view.store.config.value.service, true)
         }
         simulateCallAudio("AA:BB:CC:00:11:22")
-        ui.onNodeWithText("Listen on connect").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Enable auto-listening").performScrollTo().assertIsDisplayed()
         capture("auto-setup")
-        ui.onNodeWithText("Listen on connect").performClick()
-        ui.onNodeWithText("Listen on connect?").assertIsDisplayed()
-        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithText("Test “Hey Meta” offline").performScrollTo().assertIsDisplayed()
         ui.runOnIdle {
             assertNull(AutoListen(ui.activity).read())
             assertFalse(ViewModelProvider(ui.activity)[PrismViewModel::class.java].talk.state.value.active)
         }
-        ui.onNodeWithText("Listen on connect").performClick()
-        ui.onNodeWithText("Turn on").performClick()
+        ui.onNodeWithText("Enable auto-listening").performScrollTo().performClick()
+        ui.onNodeWithText("Waiting for glasses").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Open conversation").performScrollTo().performClick()
         ui.onNodeWithText("Waiting for glasses").assertIsDisplayed()
         ui.onNodeWithText("Pause").assertIsDisplayed()
         capture("auto-standby")
@@ -191,8 +215,150 @@ class AppLaunchTest {
             assertFalse(view.connection.running.value)
         }
         ui.onNodeWithText("Turn off auto-listening").performClick()
-        ui.onNodeWithText("Listen on connect").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Talk").assertIsDisplayed()
         ui.runOnIdle { assertNull(AutoListen(ui.activity).read()) }
+    }
+
+    @Test fun appearanceAndVoicesAreEditableWithoutMicrophonePermission() {
+        ui.onNodeWithContentDescription("Customise Prism").performClick()
+        capture("customise")
+        ui.onNodeWithContentDescription("Orchid").performClick()
+        ui.onNodeWithText("Voice and speed").performScrollTo().performClick()
+        ui.onNodeWithText("Jasper").performClick()
+        ui.onNodeWithContentDescription("Preview Iris").assertIsDisplayed()
+        capture("voices")
+        ui.runOnIdle {
+            assertEquals(PrismVoice.JASPER, VoiceStyle.read(ui.activity).voice)
+            assertEquals(Finish.ORCHID, Personalisation.read(ui.activity).finish)
+            assertFalse(ViewModelProvider(ui.activity)[PrismViewModel::class.java].talk.state.value.active)
+        }
+        ui.onNodeWithText("Voice model terms").performScrollTo().performClick()
+        ui.waitUntil(timeoutMillis = 12_000) {
+            ui.onAllNodesWithText("BigScience Open RAIL-M", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithContentDescription("Back").performClick()
+        capture("orchid")
+    }
+
+    @Test fun bottomButtonsCanBeReplacedAndStillNavigateToTheSelectedScreen() {
+        ui.onNodeWithContentDescription("Customise Prism").performClick()
+        ui.onNodeWithText("Bottom buttons").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Position 2, Gallery").performClick()
+        ui.onNodeWithText("Talk").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Position 2, Talk").assertIsSelected()
+        capture("buttons")
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("Gallery").assertDoesNotExist()
+        ui.onNodeWithText("Talk").performClick()
+        ui.onNodeWithText("Set up ChatGPT").assertIsDisplayed()
+        ui.runOnIdle {
+            val buttons = Personalisation.read(ui.activity).buttons
+            assertEquals(HomeButton.TALK, buttons[1])
+            assertEquals(listOf(HomeButton.WHATSAPP, HomeButton.TALK, HomeButton.GLASSES, HomeButton.CHATS),
+                buttons.place(0, HomeButton.WHATSAPP))
+            assertEquals(4, HomeButton.restore("WHATSAPP,WHATSAPP,INVALID").distinct().size)
+        }
+    }
+
+    @Test fun voiceOverridesFollowTheAssistantAndRevertCleanly() {
+        ui.onNodeWithText("Voice and speed").performScrollTo().performClick()
+        ui.onNodeWithText("Jasper").performClick()
+        ui.onNodeWithText("Separate voice for ChatGPT").performScrollTo().assertIsOff().performClick()
+        ui.onNodeWithText("June").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("June").assertIsDisplayed()
+        ui.runOnIdle {
+            assertEquals(PrismVoice.JASPER, VoiceStyle.read(ui.activity, Provider.CLAUDE).voice)
+            assertEquals(PrismVoice.JUNE, VoiceStyle.read(ui.activity, Provider.CHATGPT).voice)
+        }
+        ui.onNodeWithText("Voice and speed").performClick()
+        ui.onNodeWithText("Separate voice for ChatGPT").performScrollTo().assertIsOn().performClick()
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("Jasper").assertIsDisplayed()
+        assertFalse(VoiceStyle.separate(ui.activity, Provider.CHATGPT))
+    }
+
+    @Test fun shortcutsNameAndReplyStyleSurvivePreviewAndSaveOnlyOnRequest() {
+        ui.onNodeWithText("Voice and speed").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithContentDescription("Customise Prism").performClick()
+        ui.onNodeWithText("Glasses name").performScrollTo().performTextReplacement("Jacob’s Wayfarers")
+        ui.onNodeWithText("Claude").performScrollTo().assertIsOn().performClick()
+        ui.onNodeWithText("Grok").performScrollTo().assertIsOff().performClick()
+        ui.onNodeWithText("Custom instructions").performScrollTo().performTextInput("Use British English")
+        ui.onNodeWithText("Voice and speed").performScrollTo().performClick()
+        ui.onNodeWithText("Ellis").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("Grok").performScrollTo().assertIsOn()
+        ui.onNodeWithText("Use British English").performScrollTo().assertExists()
+        ui.onNodeWithText("Save").performClick()
+        ui.onNodeWithText("Grok").assertIsDisplayed()
+        ui.onNodeWithText("Jacob’s Wayfarers").assertIsDisplayed()
+        ui.onNodeWithText("Ellis").assertIsDisplayed()
+        ui.runOnIdle {
+            val style = Personalisation.read(ui.activity)
+            assertEquals(Provider.GROK, style.favourites.last())
+            assertEquals("Use British English", ViewModelProvider(ui.activity)[PrismViewModel::class.java]
+                .store.config.value.instructions)
+        }
+        ui.onNodeWithContentDescription("Customise Prism").performClick()
+        ui.onNodeWithText("Glasses name").performScrollTo().performTextReplacement("Another pair")
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("Discard").performClick()
+        ui.onNodeWithText("Jacob’s Wayfarers").assertIsDisplayed()
+    }
+
+    @Test fun browserCanReturnToTheInstalledAppWithoutCredentialsInTheLink() {
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("uk.plexpoint.prism:/oauth"))
+            .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+        val activity = ui.activity.packageManager.resolveActivity(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+        assertEquals(ui.activity.packageName, activity?.activityInfo?.packageName)
+        assertEquals(com.macedonga.visor.OAuthRedirectActivity::class.java.name, activity?.activityInfo?.name)
+    }
+
+    @Test fun leavingAnUnconfiguredAssistantPreservesTheWorkingAccount() {
+        val view = ViewModelProvider(ui.activity)[PrismViewModel::class.java]
+        ui.runOnIdle {
+            view.mode.selectProvider(Provider.GEMINI)
+            view.store.update { it.copy(apiKey = "local-test", model = "flash") }
+            view.store.answer(view.store.config.value.service, true)
+        }
+        ui.onNodeWithText("Gemini").assertIsSelected()
+        ui.onNodeWithText("Meta AI").performClick()
+        ui.onNodeWithText("Assistant account").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("Gemini").assertIsSelected()
+        ui.runOnIdle {
+            assertEquals("local-test", view.store.config.value.apiKey)
+            assertEquals("flash", view.store.config.value.answerModel)
+            assertFalse(view.talk.state.value.active)
+        }
+    }
+
+    @Test fun anExistingGrantAndApprovedAssistantResumeOnVisibleLaunchOnly() {
+        simulateCallAudio("AA:BB:CC:00:11:22")
+        ui.runOnIdle {
+            val view = ViewModelProvider(ui.activity)[PrismViewModel::class.java]
+            shadowOf(ui.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.POST_NOTIFICATIONS)
+            view.mode.selectProvider(Provider.GEMINI)
+            view.store.update { it.copy(apiKey = "mock", model = "flash") }
+            view.store.answer(view.store.config.value.service, true)
+            val saved = requireNotNull(view.headset.target.value)
+            assertNotNull(AutoListen(ui.activity).enable(saved))
+            assertFalse(view.talk.state.value.active)
+        }
+        ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        ui.waitForIdle()
+        ui.runOnIdle {
+            val view = ViewModelProvider(ui.activity)[PrismViewModel::class.java]
+            assertTrue(view.talk.state.value.automatic)
+            assertTrue(view.talk.state.value.waiting)
+            view.talk.stop()
+        }
     }
 
     @Test fun offlineNoticesAndSettingsAreReachable() {

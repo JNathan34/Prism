@@ -11,8 +11,8 @@ android {
 
     defaultConfig {
         applicationId = "uk.plexpoint.prism"
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
         // Prism has a different signing key and must never suggest an upstream APK.
         buildConfigField("boolean", "TAGGED", "false")
     }
@@ -40,6 +40,7 @@ android {
             if (!voiceFixtures.isNullOrBlank()) {
                 it.systemProperty("prism.voice.fixtures", voiceFixtures)
                 it.systemProperty("prism.voice.assets", voiceAssets.absolutePath)
+                it.systemProperty("prism.speech.assets", voiceAssets.resolveSibling("speech").absolutePath)
                 it.systemProperty("prism.voice.lib", nativeVoice.absolutePath)
                 it.jvmArgs("-Djava.library.path=" + nativeVoice.absolutePath)
                 it.environment("Path", nativeVoice.absolutePath + ";" + System.getenv("Path"))
@@ -52,6 +53,7 @@ android {
     androidResources {
         noCompress += "glb"
         noCompress += "onnx"
+        noCompress += "bin"
     }
 
     packaging {

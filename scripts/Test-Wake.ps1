@@ -57,10 +57,13 @@ try {
     }
     if ($index -eq 0) { throw 'Install one English Windows desktop speech voice for this optional test.' }
     $env:PRISM_VOICE_FIXTURES = $folder
-    & .\gradlew.bat :app:testDebugUnitTest --tests '*OfflineWakeTest*' --console=plain --max-workers=3
+    & .\gradlew.bat :app:testDebugUnitTest --tests '*OfflineWakeTest*' --tests '*PrismSpeechTest*' --console=plain --max-workers=3
     if ($LASTEXITCODE) { throw 'The Kotlin speech suite failed.' }
-    Select-String -Path 'app/build/test-results/testDebugUnitTest/*OfflineWakeTest*.xml' -Pattern 'Kotlin synthetic test' |
+    Select-String -Path 'app/build/test-results/testDebugUnitTest/*OfflineWakeTest*.xml' -Pattern 'Kotlin synthetic test|Voice check hits' |
         ForEach-Object { Write-Output $_.Line }
+    Select-String -Path 'app/build/test-results/testDebugUnitTest/*PrismSpeechTest*.xml' -Pattern 'Prism voice ' |
+        ForEach-Object { Write-Output $_.Line }
+    Write-Host 'Listen to the generated samples in app/build/voice-samples.'
 } finally {
     $env:PRISM_VOICE_FIXTURES = $previous
     Pop-Location

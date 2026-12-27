@@ -27,6 +27,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
 enum class VoicePhase { IDLE, WAITING, OPENING, ARMED, LISTENING, THINKING, SPEAKING, ENDED }
 
@@ -113,6 +115,22 @@ class TalkController @Inject constructor(@ApplicationContext private val context
         }
     }
 
+    /** Called only on resume of the visible Prism activity. Never grants new access or undoes Pause. */
+    internal fun restoreWhenVisible() {
+        if (current.value.active || stopping) return
+        val auto = AutoListen(context)
+        val grant = auto.read() ?: return
+        if (!auto.allowed() || grant.paused) return
+        waiting(grant.headset, Standby.AWAY)
+        runCatching {
+            checkNotNull(context.startForegroundService(Intent(context, TalkService::class.java)
+                .setAction(AutoListen.RESTORE).putExtra(AutoListen.TOKEN, grant.token)))
+        }.onFailure {
+            ended("Android could not resume Bluetooth monitoring.")
+            offerResume(context, grant)
+        }
+    }
+
     fun toggleMute() {
         if (!current.value.active) return
         if (current.value.automatic && muteChanged == null) {
@@ -158,7 +176,11 @@ class TalkService : Service() {
     private var session: AudioSession? = null
     internal var newSession: (AudioChoice, Boolean) -> AudioSession = { device, live ->
         TalkSession(this, controller, config, plan, messages, device, live, ::updateNotification,
-            ::end, { reason -> watcher?.interrupted() ?: end(reason) })
+            ::end, { reason -> watcher?.interrupted() ?: end(reason) },
+            refreshSettings = {
+                standby(Standby.SETTLING)
+                watcher?.changed()
+            })
     }
     private var closing = false
     private val restart get() = if (watcher != null && !closing) START_STICKY else START_NOT_STICKY
@@ -185,7 +207,8 @@ class TalkService : Service() {
                 auto.read()?.token == intent.getStringExtra(AutoListen.TOKEN)) controller.toggleMute()
             return restart
         }
-        if (intent == null || unpause || intent.action == AutoListen.ENABLE || intent.action == AutoListen.RESUME) {
+        if (intent == null || unpause || intent.action == AutoListen.ENABLE ||
+            intent.action == AutoListen.RESTORE || intent.action == AutoListen.RESUME) {
             // A null intent is Android restoring a previously started sticky service. Bluetooth
             // broadcasts never call startForegroundService. Cold starts require a notification tap.
             val grant = auto.read()
@@ -193,7 +216,7 @@ class TalkService : Service() {
                 if (!screen.value.active) stopSelf()
                 return START_NOT_STICKY
             }
-            if (!auto.allowed() || !authorised()) {
+            if (!auto.allowed() || (intent?.action == AutoListen.ENABLE && !authorised())) {
                 auto.clear()
                 end("Check your saved glasses, assistant, microphone and notification permissions.")
                 return START_NOT_STICKY
@@ -206,7 +229,7 @@ class TalkService : Service() {
             }
             if (unpause) auto.pause(grant.token, false)
             controller.waiting(grant.headset, if (grant.paused && !unpause) Standby.PAUSED else Standby.AWAY)
-            if (!promote(recover = grant.takeIf { intent == null })) return START_NOT_STICKY
+            if (!promote(recover = grant.takeUnless { intent?.action == AutoListen.ENABLE })) return START_NOT_STICKY
             auto.dismissReminder()
             val monitor = ConnectionWatcher(this, scope, grant, { session?.source }, ::authorised,
                 { begin(it, false) }, ::standby, ::end)
@@ -217,6 +240,9 @@ class TalkService : Service() {
             controller.interrupt = { if (screen.value.waiting) monitor.retry() else session?.cut() }
             try {
                 monitor.start()
+                scope.launch {
+                    combine(config.config, config.consent) { _, _ -> Unit }.collect { monitor.changed() }
+                }
             } catch (_: Exception) {
                 end("Couldn’t monitor Bluetooth. Check Nearby devices and try again.")
             }
@@ -347,6 +373,7 @@ class TalkService : Service() {
             state.automatic && state.muted -> "Prism · Auto-listening paused"
             state.standby == Standby.SYSTEM_MUTED -> "Prism · Phone microphone muted"
             state.standby == Standby.BUSY -> "Prism · Waiting for call to end"
+            state.standby == Standby.SETUP -> "Prism · Connect your assistant"
             state.standby == Standby.BLOCKED -> "Prism · Check Bluetooth audio"
             state.waiting -> "Prism · Waiting for glasses"
             state.muted -> "Prism · Microphone muted"
@@ -360,7 +387,7 @@ class TalkService : Service() {
             .setContentText(when {
                 state.waiting -> state.standby?.explanation ?: "Mic off"
                 state.automatic && state.phase == VoicePhase.OPENING -> "Connecting to your saved glasses"
-                state.automatic -> "Listening on your saved glasses · Tap to open"
+                state.automatic -> "Hey Meta · " + config.config.value.provider.label + " on your glasses"
                 state.handsFree -> "Bluetooth hands-free · Tap to open"
                 else -> "Tap to return to the conversation"
             })

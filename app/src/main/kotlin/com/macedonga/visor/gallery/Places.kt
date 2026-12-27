@@ -9,9 +9,6 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Build
 import android.os.CancellationSignal
-import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -22,7 +19,7 @@ import com.macedonga.visor.core.connection.GlassesConnection
 import com.macedonga.visor.core.media.Place
 import com.macedonga.visor.core.media.PlaceLog
 import com.macedonga.visor.settings.Need
-import com.macedonga.visor.settings.openAppPage
+import com.macedonga.visor.prism.LocalPermissionRequests
 import com.macedonga.visor.settings.rememberOnResume
 import com.macedonga.visor.ui.allows
 import java.util.Locale
@@ -41,26 +38,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 fun placesAllowed(context: Context): Boolean =
     context.allows(Manifest.permission.ACCESS_FINE_LOCATION) && context.allows(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
 
-/** Whether places are allowed, and the ask: location first, then background; refused for good, Visor's page in Android's settings. */
+/** Location and background location require two distinct Android decisions. */
 @Composable
 fun rememberPlacesAsk(): Pair<Boolean, () -> Unit> {
     val context = LocalContext.current
-    val activity = LocalActivity.current
+    val access = LocalPermissionRequests.current
     var allowed by rememberOnResume { placesAllowed(context) }
-    fun refusedForGood(permissions: Collection<String>) = permissions.all { activity?.shouldShowRequestPermissionRationale(it) == false }
-    val askBackground = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        allowed = placesAllowed(context)
-        if (!granted && refusedForGood(listOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))) openAppPage(context)
-    }
-    val askFine = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
-        allowed = placesAllowed(context)
-        // The background permission is a second question, and only after the first was granted.
-        if (!allowed && context.allows(Manifest.permission.ACCESS_FINE_LOCATION)) askBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-        else if (answers.values.none { it } && refusedForGood(answers.keys)) openAppPage(context)
-    }
     return allowed to {
-        if (context.allows(Manifest.permission.ACCESS_FINE_LOCATION)) askBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-        else askFine.launch(Need.LOCATION.ask(context))
+        access.request(Need.LOCATION_ALWAYS) { allowed = placesAllowed(context) }
     }
 }
 

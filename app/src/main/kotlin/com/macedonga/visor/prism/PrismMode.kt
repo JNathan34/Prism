@@ -3,7 +3,6 @@ package com.macedonga.visor.prism
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import com.macedonga.visor.connection.GlassesService
@@ -35,7 +34,6 @@ val AssistantConfig.readyForVoice: Boolean
 
 private const val BOOK = "prism_routing"
 private const val KEY = "route"
-const val META_PACKAGE = "com.facebook.stella"
 
 fun savedRoute(context: Context): Route {
     val name = context.getSharedPreferences(BOOK, Context.MODE_PRIVATE).getString(KEY, null)
@@ -89,8 +87,8 @@ class PrismMode @Inject constructor(
 
 fun Context.launchApp(packageName: String) {
     val intent = packageManager.getLaunchIntentForPackage(packageName)
-        ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$packageName"))
-    launchSafely(intent)
+    if (intent != null) launchSafely(intent)
+    else Toast.makeText(this, "That app isn’t installed.", Toast.LENGTH_SHORT).show()
 }
 
 fun Context.launchSafely(intent: Intent): Boolean = runCatching {

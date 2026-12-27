@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.macedonga.visor.prism
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,15 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -56,64 +47,42 @@ internal fun Brand(size: Dp = 33.dp) {
     Image(painterResource(R.drawable.prism_mark), contentDescription = null, modifier = Modifier.size(size))
 }
 
-/** Provider symbols sit directly on the surface, with no extra layers of nested tiles. */
+/** Artwork is bundled unchanged from each publisher. See docs/THIRD-PARTY.md. */
 @Composable
-internal fun ProviderSymbol(provider: Provider?, size: Dp = 29.dp) {
-    if (provider != null && provider !in listOf(Provider.GEMINI, Provider.CLAUDE, Provider.CHATGPT, Provider.OPENAI)) {
-        Icon(when (provider) {
-            Provider.GROK -> Icons.Globe
-            Provider.GROQ -> Icons.Bolt
-            Provider.OPENROUTER -> Icons.Plug
-            else -> Icons.Code
-        }, null, Modifier.size(size), tint = Ice)
-        return
+internal fun ProviderSymbol(provider: Provider?, size: Dp = 32.dp) {
+    val image = when (provider) {
+        Provider.CHATGPT -> R.drawable.prism_chatgpt
+        Provider.GEMINI -> R.drawable.prism_gemini
+        Provider.CLAUDE -> R.drawable.prism_claude
+        Provider.OPENAI -> R.drawable.prism_openai
+        Provider.GROK -> R.drawable.prism_grok
+        Provider.GROQ -> R.drawable.prism_groq
+        Provider.OPENROUTER -> R.drawable.prism_openrouter
+        Provider.META, null -> R.drawable.prism_meta
+        Provider.OPENAI_COMPATIBLE -> null
     }
-    Canvas(Modifier.size(size)) {
-        scale(this.size.width / 32f, this.size.height / 32f, pivot = Offset.Zero) {
-            when (provider) {
-                null -> {
-                    val loop = Path().apply {
-                        moveTo(16f, 14.6f)
-                        cubicTo(13f, 10.1f, 11f, 7.1f, 8.6f, 7.65f)
-                        cubicTo(4.4f, 8.1f, 1.6f, 16f, 1.85f, 20.2f)
-                        cubicTo(2.1f, 25.7f, 6.4f, 26.7f, 9.95f, 22f)
-                        cubicTo(13.65f, 17.1f, 18.7f, 7.5f, 22.9f, 7.5f)
-                        cubicTo(28f, 7.5f, 31f, 17.25f, 29.95f, 21.7f)
-                        cubicTo(29.1f, 25.5f, 25.2f, 26.2f, 22.15f, 22.1f)
-                        lineTo(16f, 14.6f)
-                    }
-                    drawPath(loop, Brush.linearGradient(listOf(Color(0xFF66C4FF), Color(0xFF3882FF)),
-                        Offset(2f, 0f), Offset(27f, 20f)), style = Stroke(3.35f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
-                Provider.CLAUDE -> repeat(12) { i ->
-                    rotate(i * 30f + 11f, Offset(16f, 16f)) {
-                        drawLine(Color(0xFFFF946D), Offset(16f, 15.8f), Offset(16f, 1.9f + (i % 3) * 0.7f), 3.1f, StrokeCap.Round)
-                    }
-                }
-                Provider.GEMINI -> {
-                    drawPath(Path().apply {
-                        moveTo(16f, 0.4f)
-                        cubicTo(17.95f, 9.6f, 22.2f, 14.2f, 31.6f, 16f)
-                        cubicTo(22.2f, 17.8f, 17.8f, 22.2f, 16f, 31.6f)
-                        cubicTo(14.2f, 22.2f, 9.8f, 17.8f, .4f, 16f)
-                        cubicTo(9.8f, 14.2f, 14.05f, 9.6f, 16f, .4f)
-                    }, Brush.sweepGradient(listOf(Color(0xFF6999FF), Color(0xFF5585FF), Color(0xFF53CEAD),
-                        Color(0xFFF8D368), Color(0xFFF67175), Color(0xFF8D87FF), Color(0xFF6999FF)), Offset(16f, 16f)))
-                }
-                else -> repeat(6) { i ->
-                    rotate(60f * i, Offset(16f, 16f)) {
-                        drawPath(Path().apply {
-                            moveTo(11.1f, 18.8f)
-                            lineTo(11.1f, 9.65f)
-                            lineTo(17.4f, 6.0f)
-                            cubicTo(22.6f, 3.0f, 28.3f, 6.65f, 28.3f, 12.3f)
-                            cubicTo(28.3f, 13.7f, 27.83f, 15.1f, 27.25f, 16.0f)
-                        }, White, style = Stroke(2.05f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    }
-                }
-            }
-        }
+    val bg = when (provider) {
+        Provider.OPENAI -> Color(0xFF0B0C0E)
+        Provider.OPENAI_COMPATIBLE -> Highlight
+        Provider.OPENROUTER -> Color.White
+        else -> Color.Transparent
     }
+    val shape = RoundedCornerShape(size * 0.265f)
+    Box(Modifier.size(size).clip(shape).background(bg).border(1.dp, RowLine, shape),
+        contentAlignment = Alignment.Center) {
+        if (image == null) Icon(Icons.Code, null, Modifier.size(size * 0.68f), tint = Ice)
+        else Image(painterResource(image), null, Modifier.requiredSize(when (provider) {
+            Provider.OPENAI -> size * 1.48f
+            Provider.OPENROUTER -> size * 0.74f
+            else -> size
+        }))
+    }
+}
+
+@Composable
+internal fun WhatsAppMark(size: Dp = 28.dp) {
+    Image(painterResource(R.drawable.prism_whatsapp), null,
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)))
 }
 
 @Composable
@@ -146,13 +115,14 @@ internal fun Action(
 }
 
 @Composable
-internal fun Section(title: String, trailing: String = "", action: () -> Unit = {}) {
+internal fun Section(title: String, trailing: String = "", action: (() -> Unit)? = null) {
     Row(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = Visor.type.heading, color = White, fontWeight = FontWeight.SemiBold)
         if (trailing.isNotEmpty()) {
             Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
-                .clickable(role = Role.Button, onClick = action).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
-                Text(trailing, style = Visor.type.label, color = Ice, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                .then(if (action != null) Modifier.clickable(role = Role.Button, onClick = action) else Modifier)
+                .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+                Text(trailing, style = Visor.type.label, color = LocalStyle.current.finish.accent, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -172,12 +142,12 @@ internal fun Rule(start: Dp = 62.dp) {
 @Composable
 internal fun Detail(
     icon: ImageVector, title: String, sub: String = "", tint: Color = Ice,
-    trailing: @Composable (() -> Unit)? = null, action: (() -> Unit)? = null,
+    trailing: @Composable (() -> Unit)? = null, leading: @Composable (() -> Unit)? = null, action: (() -> Unit)? = null,
 ) {
     val tap = if (action == null) Modifier else Modifier.clickable(role = Role.Button, onClick = action)
     Row(Modifier.fillMaxWidth().then(tap).heightIn(min = 62.dp).padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(25.dp), tint = tint)
+        if (leading == null) Icon(icon, null, Modifier.size(25.dp), tint = tint) else leading()
         Spacer(Modifier.width(17.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = Visor.type.body, fontWeight = FontWeight.Medium, color = White)

@@ -45,6 +45,93 @@ class OfflineWakeTest {
         return Fixtures(requireNotNull(assets), keywords, clips)
     }
 
+    // Cross-check the bundled speech synthesiser, the keyword spotter and the command recogniser
+    // together. This is a synthetic smoke test. The Bluetooth microphone is not simulated here.
+    private fun at16k(clip: VoiceClip): ShortArray {
+        val frames = (clip.samples.size * 16000L / clip.rate).toInt()
+        val pcm = ShortArray(6400 + frames + 17600)
+        for (index in 0 until frames) {
+            val start = index * clip.rate / 16000
+            val end = (index + 1) * clip.rate / 16000
+            var sum = 0
+            for (i in start until end) sum += clip.samples[i]
+            pcm[index + 6400] = (sum / (end - start)).toShort()
+        }
+        return pcm
+    }
+
+    @Test fun localVoiceRoundTrips() {
+        val (assets, keywords) = fixtures()
+        val speech = requireNotNull(System.getProperty("prism.speech.assets"))
+        val questions = listOf("what time is it", "can you hear me", "which assistant am I using",
+            "switch to Chat G P T", "switch to Meta A I", "switch to Gemini", "switch to Claude",
+            "switch to Grok", "switch to Open A I")
+        var heard = 0
+        var matched = 0
+        var negatives = 0
+        var prompts = 0
+        fun simple(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
+        PrismSpeech(null, speech).use { synth ->
+            WakeEngine(null, assets, keywords).use { engine ->
+                for (voice in PrismVoice.entries) {
+                    fun run(text: String): List<WakeEvent> {
+                        engine.arm()
+                        return feed(engine, at16k(synth.render(text, VoiceStyle(voice))))
+                    }
+                    for (question in questions) {
+                        val events = run("Hey Meta, $question?")
+                        val q = events.filterIsInstance<WakeEvent.Question>().singleOrNull()
+                        if (WakeEvent.Detected in events) heard++
+                        if (q != null) assertFalse(q.localOnly)
+                        val proposed = VoiceSwitch.propose(question)
+                        val understood = if (proposed != null) VoiceSwitch.propose(q?.words.orEmpty()) == proposed
+                            else simple(q?.words.orEmpty()) == simple(question)
+                        if (understood) matched++
+                        else println("Voice check " + voice.title + " " + question + " got " + events)
+                    }
+                    for (negative in listOf("Switch to Gemini.", "Hey mate, how is your day?", "The meeting is at ten.")) {
+                        val events = run(negative)
+                        negatives++
+                        if (WakeEvent.Prompt in events || events.any { it is WakeEvent.Question }) {
+                            prompts++
+                            println("Voice check negative " + voice.title + " " + negative + " got " + events)
+                        }
+                        if (negative == "Switch to Gemini.") assertTrue(events.none { it is WakeEvent.Question })
+                    }
+                }
+            }
+        }
+        val total = questions.size * PrismVoice.entries.size
+        println("Voice check hits $heard/$total, understood $matched, incorrect activations $prompts/$negatives")
+        // Supertonic uses noise sampling during generation, so exact synthetic waveforms vary by run.
+        assertTrue(heard >= total * 0.65)
+        assertTrue(matched >= total * 0.5)
+    }
+
+    @Test fun cancellingDuringStreamingDiscardsThePreviousWords() {
+        val (assets, keywords, clips) = fixtures()
+        val long = samples(clips.first { it.name.endsWith("_3.wav") })
+        val check = samples(clips.first { it.name.endsWith("_1.wav") })
+        // Windows voices append variable amounts of silence. Cut three quarters through the
+        // actual utterance, well after the first decoding block and before its trailing pause.
+        val first = long.indexOfFirst { kotlin.math.abs(it.toInt()) > 220 }
+        val last = long.indexOfLast { kotlin.math.abs(it.toInt()) > 220 }
+        val interrupted = long.copyOf(first + (last - first) * 3 / 4)
+        WakeEngine(null, assets, keywords).use { engine ->
+            repeat(3) {
+                engine.arm(handsFree = false)
+                // Wake recogniser and ordinary English Talk share the same partial decoder.
+                val partial = feed(engine, interrupted)
+                assertTrue(partial.none { it is WakeEvent.Question })
+                engine.pause()
+                engine.arm()
+                val next = feed(engine, check).filterIsInstance<WakeEvent.Question>().single()
+                assertEquals("what time is it", next.words.trimEnd('?', '.').lowercase())
+                assertFalse(next.localOnly)
+            }
+        }
+    }
+
     @Test fun syntheticVoiceSuite() {
         val (assets, keywords, clips) = fixtures()
         val failures = mutableListOf<String>()
@@ -136,6 +223,28 @@ class OfflineWakeTest {
         assertTrue(failures.toString(), failures.isEmpty())
         assertTrue(complete >= positives * .80)
         assertTrue(understood >= commands * .80)
+    }
+
+    @Test fun manualEnglishTalkDoesNotNeedAWakeAndNeverLeaksToStandby() {
+        val (assets, keywords, clips) = fixtures()
+        val reply = samples(clips.first { it.name.endsWith("_0_19.wav") })
+        WakeEngine(null, assets, keywords).use { engine ->
+            // The same recording must do nothing in standby or in hands-free.
+            assertTrue(feed(engine, reply).isEmpty())
+            engine.arm()
+            assertTrue(feed(engine, reply).isEmpty())
+            engine.arm(handsFree = false)
+            assertTrue(feed(engine, ShortArray(16_000 * 26)).isEmpty())
+            val question = feed(engine, reply).single() as WakeEvent.Question
+            assertFalse(question.localOnly)
+            assertEquals(MessageIntent.Confirm, MessageIntent.parse(question.words))
+            engine.pause()
+            assertTrue(feed(engine, reply).isEmpty())
+            engine.arm(localReply = true, handsFree = false)
+            assertTrue((feed(engine, reply).single() as WakeEvent.Question).localOnly)
+            engine.arm()
+            assertTrue(feed(engine, reply).isEmpty())
+        }
     }
 
     @Test fun firstWakeAfterQuietAndAfterReconnecting() {

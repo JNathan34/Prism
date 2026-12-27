@@ -90,6 +90,75 @@ class AutoServiceTest {
     private fun enableIntent(grant: AutoGrant) = Intent(app, TalkService::class.java)
         .setAction(AutoListen.ENABLE).putExtra(AutoListen.TOKEN, grant.token)
 
+    @Test fun redactedCallRouteNeedsAnUnambiguousBondAndAnActiveAudioLinkBeforeCapture() {
+        val redacted = route("02:00:00:00:00:00")
+        val other = "AA:BB:CC:00:00:11"
+        val existing = route(other)
+        val endpoint = CallEndpoint(target.address, target.name, carryingAudio = false)
+        val recovered = callChoices(listOf(redacted)) { endpoint }.single()
+        assertEquals(target.address, recovered.identity)
+        assertTrue(recovered.viaProfile)
+        assertTrue(recovered.matchesProfile(endpoint, requireAudio = false))
+        assertFalse(recovered.matchesProfile(endpoint, requireAudio = true))
+        assertTrue(recovered.matchesProfile(endpoint.copy(carryingAudio = true), requireAudio = true))
+        assertFalse(recovered.matchesProfile(endpoint.copy(address = other, carryingAudio = true), requireAudio = true))
+        assertFalse(recovered.matchesProfile(null, requireAudio = true))
+        assertNull(callChoices(listOf(redacted)) { null }.single().identity)
+        assertEquals(other, callChoices(listOf(existing)) { error("must not override a known address") }.single().identity)
+        assertNull(target.audio(callChoices(listOf(redacted, existing)) { error("ambiguous") }))
+        val le = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLE_HEADSET).build()
+        assertNull(callChoices(listOf(le)) { error("classic profile cannot prove a BLE route") }.single().identity)
+    }
+
+    @Test fun monitoringReconcilesAsSoonAsTheHeadsetProfileArrives() {
+        val headset = org.robolectric.util.ReflectionHelpers.callConstructor(BluetoothHeadset::class.java)
+        val current = adapter.getRemoteDevice(target.address)
+        shadowOf(current).setBondState(BluetoothDevice.BOND_BONDED)
+        shadowOf(adapter).setProfileProxy(BluetoothProfile.HEADSET, headset)
+        shadowOf(headset).addDevice(current, BluetoothProfile.STATE_CONNECTED)
+        shadowOf(audio).setAvailableCommunicationDevices(listOf(route("02:00:00:00:00:00")))
+        var opened: AudioChoice? = null
+        var state: Standby? = null
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val watcher = ConnectionWatcher(app, scope, requireNotNull(auto.enable(target)), { opened }, { true },
+            { opened = it }, { state = it; opened = null }, { fail(it) })
+        try {
+            watcher.start()
+            main.idleFor(Duration.ofMillis(800))
+            assertTrue("The headset profile did not trigger a route update. Status " + state, opened?.viaProfile == true)
+            assertEquals(target.address, opened?.identity)
+            shadowOf(headset).addDevice(adapter.getRemoteDevice("AA:BB:CC:00:11:23"), BluetoothProfile.STATE_CONNECTED)
+            watcher.signal(ConnectionSignal.REFRESH)
+            main.idle()
+            assertNull(opened)
+            assertEquals(Standby.AWAY, state)
+        } finally { watcher.close(); scope.cancel() }
+    }
+
+    @Test fun singleBondedHeadsetCanSupplyAnAddressUntilAnotherDeviceAppears() {
+        val headset = org.robolectric.util.ReflectionHelpers.callConstructor(BluetoothHeadset::class.java)
+        val current = adapter.getRemoteDevice(target.address)
+        val other = adapter.getRemoteDevice("AA:BB:CC:00:11:23")
+        shadowOf(adapter).setProfileProxy(BluetoothProfile.HEADSET, headset)
+        shadowOf(headset).addDevice(current, BluetoothProfile.STATE_CONNECTED)
+        val profile = ClassicCalls(app)
+        assertNull(profile.read())
+        main.idle()
+        assertNull("Unpaired routes cannot be saved", profile.read())
+        shadowOf(current).setBondState(BluetoothDevice.BOND_BONDED)
+        val active = requireNotNull(profile.read())
+        assertEquals(target.address, active.address)
+        assertFalse(active.carryingAudio)
+        shadowOf(headset).addDevice(other, BluetoothProfile.STATE_CONNECTED)
+        assertNull(profile.read())
+        shadowOf(headset).removeDevice(other)
+        assertEquals(target.address, profile.read()?.address)
+        shadowOf(app).denyPermissions(Manifest.permission.BLUETOOTH_CONNECT)
+        assertNull(profile.read())
+        main.idleFor(Duration.ofSeconds(30))
+        assertFalse(shadowOf(adapter).hasActiveProfileProxy(BluetoothProfile.HEADSET))
+    }
+
     @Test fun automaticStartIsOffUntilExplicitlyEnabledAndScopedToDevice() {
         val receiver = ComponentName(app, GlassesConnectionReceiver::class.java)
         assertNull(auto.read())
@@ -382,6 +451,95 @@ class AutoServiceTest {
         } finally { host.destroy() }
     }
 
+    @Test fun switchingToAnUnconfiguredProviderWaitsWithNoMicAndResumesAfterConsent() {
+        val host = Robolectric.buildService(TalkService::class.java).create()
+        val service = host.get()
+        val talk = service.controller
+        var opened = 0
+        var closed = 0
+        service.newSession = { choice, _ ->
+            object : AudioSession {
+                override val source = choice
+                override fun start() { opened++ }
+                override fun close() { closed++ }
+                override fun cut() = Unit
+                override fun muteChanged() = Unit
+            }
+        }
+        try {
+            service.prepareAssistant()
+            shadowOf(audio).setAvailableCommunicationDevices(listOf(route()))
+            val grant = requireNotNull(auto.enable(target))
+            service.onStartCommand(enableIntent(grant), 0, 1)
+            main.idleFor(Duration.ofSeconds(1))
+            assertEquals(1, opened)
+            service.config.useAssistant(Provider.META)
+            main.idle()
+            assertEquals(1, closed)
+            assertEquals(grant, auto.read())
+            assertEquals(Standby.SETUP, talk.state.value.standby)
+            service.config.update { it.copy(apiKey = "fixture-only") }
+            main.idleFor(Duration.ofSeconds(9))
+            assertEquals(1, opened)
+            service.config.answer(service.config.config.value.service, true)
+            main.idleFor(Duration.ofSeconds(1))
+            assertEquals(2, opened)
+            assertEquals(grant, auto.read())
+            talk.toggleMute()
+            service.config.useAssistant(Provider.GEMINI)
+            main.idleFor(Duration.ofSeconds(10))
+            assertEquals(2, opened)
+            assertEquals(2, closed)
+            assertEquals(Standby.PAUSED, talk.state.value.standby)
+            talk.stop()
+        } finally { host.destroy() }
+    }
+
+    @Test fun interruptedMonitoringReturnsFromVisiblePrismButNeverUndoesPauseOrStop() {
+        val grant = requireNotNull(auto.enable(target))
+        val host = Robolectric.buildService(TalkService::class.java).create()
+        val talk = host.get().controller
+        try {
+            host.get().prepareAssistant()
+            auto.pause(grant.token, true)
+            talk.restoreWhenVisible()
+            assertFalse(talk.state.value.active)
+            auto.pause(grant.token, false)
+            talk.restoreWhenVisible()
+            assertTrue(talk.state.value.waiting)
+            assertEquals(grant, auto.read())
+            val intent = shadowOf(app).nextStartedService
+            assertEquals(AutoListen.RESTORE, intent.action)
+            assertEquals(grant.token, intent.getStringExtra(AutoListen.TOKEN))
+            assertEquals(Service.START_STICKY, host.get().onStartCommand(intent, 0, 1))
+            talk.restoreWhenVisible()
+            assertNull(shadowOf(app).nextStartedService)
+            talk.stop()
+            assertNull(auto.read())
+            talk.restoreWhenVisible()
+            assertFalse(talk.state.value.active)
+        } finally { host.destroy() }
+    }
+
+    @Test fun verifiedBootAndPackageReplacementOfferOnlyAnActionForSavedConnectedGlasses() {
+        val grant = requireNotNull(auto.enable(target))
+        val receiver = GlassesConnectionReceiver()
+        for (action in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)) {
+            shadowOf(audio).setAvailableCommunicationDevices(listOf(route("AA:BB:CC:11:22:34")))
+            receiver.onReceive(app, Intent(action))
+            assertNull(shadowOf(manager).getNotification(AutoListen.REMINDER))
+            shadowOf(audio).setAvailableCommunicationDevices(listOf(route()))
+            receiver.onReceive(app, Intent(action))
+            assertNotNull(shadowOf(manager).getNotification(AutoListen.REMINDER))
+            assertFalse(receiver.controller.state.value.active)
+            auto.dismissReminder()
+            auto.pause(grant.token, true)
+            receiver.onReceive(app, Intent(action))
+            assertNull(shadowOf(manager).getNotification(AutoListen.REMINDER))
+            auto.pause(grant.token, false)
+        }
+    }
+
     @Test fun coldBluetoothBroadcastOffersATapAndNeverStartsAMicrophone() {
         val grant = requireNotNull(auto.enable(target))
         val receiver = GlassesConnectionReceiver()
@@ -418,6 +576,124 @@ class AutoServiceTest {
         assertFalse(receiver.controller.state.value.active)
     }
 
+    @Test fun neuralRepliesAndAssistantChangesStayInsideTheAutomaticConnection() {
+        val host = Robolectric.buildService(TalkService::class.java).create()
+        val service = host.get()
+        val talk = service.controller
+        val hearings = mutableListOf<(WakeEvent) -> Unit>()
+        val armed = mutableListOf<Boolean>()
+        val failures = mutableListOf<String>()
+        val captured = java.util.concurrent.CopyOnWriteArrayList<Pair<String, VoiceStyle>>()
+        val played = java.util.concurrent.atomic.AtomicInteger()
+        val silent = java.util.concurrent.atomic.AtomicBoolean()
+        val hold = java.util.concurrent.atomic.AtomicBoolean()
+        var opened = 0
+        var released = 0
+        // Exercise the production speaker queue and turn callbacks, substituting only audio hardware,
+        // model inference and the wake input. The actual weights have separate desktop JNI coverage.
+        service.newSession = { choice, live ->
+            TalkSession(service, talk, service.config, service.plan, service.messages, choice, live,
+                {}, { failures.add(it) }, { failures.add(it) },
+                openAudio = {
+                    object : SessionAudio {
+                        override val attributes = AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).build()
+                        override suspend fun acquire() { opened++ }
+                        override suspend fun capture(samples: (ShortArray, Int) -> Unit) {
+                            samples(ShortArray(320), 0)
+                            awaitCancellation()
+                        }
+                        override fun release() {
+                            assertTrue("Stop speech before releasing audio", silent.get())
+                            released++
+                        }
+                    }
+                },
+                openWake = { _, heard, _ ->
+                    hearings.add(heard)
+                    object : WakeInput {
+                        override suspend fun awaitReady() = Unit
+                        override fun listen(local: Boolean, handsFree: Boolean) { assertTrue(handsFree); armed.add(local) }
+                        override fun pause() = Unit
+                        override fun feed(pcm: ShortArray) = Unit
+                        override fun close() = Unit
+                    }
+                },
+                openSpeaker = { owner, route, start, done, failed ->
+                    NeuralSpeaker(owner, service, route.attributes, route::outputValid, start, done, failed,
+                        output = object : ClipOutput {
+                            override fun silence() { silent.set(true) }
+                            override suspend fun play(clip: VoiceClip, current: () -> Boolean, start: () -> Unit) {
+                                silent.set(false)
+                                played.incrementAndGet()
+                                start()
+                                if (hold.get()) awaitCancellation()
+                            }
+                        },
+                        producer = { block -> block { words, style ->
+                            captured.add(words to style)
+                            VoiceClip(ShortArray(320), 16000)
+                        } })
+                })
+        }
+        fun waitFor(condition: () -> Boolean) {
+            val until = System.nanoTime() + 5_000_000_000L
+            while (!condition() && failures.isEmpty() && System.nanoTime() < until) {
+                main.idleFor(Duration.ofMillis(100))
+                if (!condition()) Thread.sleep(10)
+            }
+            assertTrue(failures.toString(), failures.isEmpty())
+            assertTrue("Speech did not reach the expected state. $armed, $captured", condition())
+        }
+        try {
+            service.config.useAssistant(Provider.META)
+            service.config.update { it.copy(apiKey = "fixture", model = "muse-ember-1.1") }
+            service.config.answer(service.config.config.value.service, true)
+            service.prepareAssistant()
+            Personalisation(favourites = listOf(Provider.META, Provider.GEMINI, Provider.CLAUDE, Provider.CHATGPT),
+                chimes = false).update(service)
+            val style = VoiceStyle(PrismVoice.JASPER, 110)
+            style.save(service)
+            shadowOf(service.getSystemService(AudioManager::class.java)).setAvailableCommunicationDevices(listOf(route()))
+            val grant = requireNotNull(auto.enable(target))
+            service.onStartCommand(enableIntent(grant), 0, 1)
+            waitFor { armed.size == 1 }
+            val heard = hearings.single()
+            heard(WakeEvent.Question("Switch to assistant one", false))
+            waitFor { armed.size == 2 }
+            assertTrue(armed.last())
+            assertEquals(Provider.GEMINI, service.config.config.value.provider)
+            assertTrue(captured.any { it.first.contains("Meta A I") && it.second == style })
+            VoiceStyle(PrismVoice.HAZEL, 90).save(service, Provider.META)
+            assertEquals(style, VoiceStyle.read(service, Provider.GEMINI))
+            heard(WakeEvent.Question("confirm switch", true))
+            waitFor { armed.size == 3 }
+            assertFalse(armed.last())
+            assertEquals(Provider.META, service.config.config.value.provider)
+            assertEquals(1, opened)
+            assertEquals(grant, auto.read())
+            assertEquals("Switched to Meta A I.", captured.last().first)
+            assertEquals(PrismVoice.HAZEL, captured.last().second.voice)
+            assertEquals(played.get(), captured.size)
+            assertTrue(talk.state.value.automatic)
+            assertNotNull(talk.state.value.firstSoundMs)
+            hold.set(true)
+            heard(WakeEvent.Question("Which assistant am I using?", false))
+            waitFor { talk.state.value.phase == VoicePhase.SPEAKING }
+            GlassesConnectionReceiver().onReceive(app, connect(connected = false))
+            assertEquals(1, released)
+            assertTrue(silent.get())
+            assertTrue(talk.state.value.waiting)
+            assertEquals(grant, auto.read())
+            val count = captured.size
+            heard(WakeEvent.Question("switch to Gemini", false))
+            main.idleFor(Duration.ofSeconds(1))
+            assertEquals(count, captured.size)
+            assertEquals(Provider.META, service.config.config.value.provider)
+            talk.stop()
+        } finally { host.destroy() }
+    }
+
     @Test fun failedQuestionRearmsAndDisconnectDropsThePendingWhatsAppPrompt() {
         val host = Robolectric.buildService(TalkService::class.java).create()
         val service = host.get()
@@ -435,6 +711,7 @@ class AutoServiceTest {
         service.newSession = { choice, live ->
             TalkSession(service, talk, service.config, service.plan, service.messages, choice, live,
                 {}, { failures.add(it) }, { failures.add(it) },
+                useNeural = false,
                 openAudio = {
                     object : SessionAudio {
                         override val attributes = AudioAttributes.Builder()
@@ -451,7 +728,7 @@ class AutoServiceTest {
                     events.add(heard)
                     object : WakeInput {
                         override suspend fun awaitReady() = Unit
-                        override fun listen(local: Boolean) { listen.add(local) }
+                        override fun listen(local: Boolean, handsFree: Boolean) { assertTrue(handsFree); listen.add(local) }
                         override fun pause() = Unit
                         override fun feed(pcm: ShortArray) = Unit
                         override fun close() = Unit

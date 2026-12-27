@@ -23,7 +23,7 @@
     <string name="home_set_up">Set up glasses</string>
     <string name="home_key_refused_meta_ai">The Meta AI app may have them</string>
     <string name="key_refused_meta_ai_title">The Meta AI app may have taken them back</string>
-    <string name="key_refused_meta_ai_text">Close the Meta AI app while Prism controls the glasses. Return to Meta mode to reconnect with the official app.</string>
+    <string name="key_refused_meta_ai_text">Close the Meta AI app while Prism controls the glasses. Switch to Bluetooth in Prism to release direct control.</string>
     <string name="key_refused_uninstall_meta_ai">Open Meta AI app settings</string>
     <string name="key_refused_set_up_again">Set up again</string>
     <string name="home_import">Import</string>
@@ -753,17 +753,17 @@
     <string name="access_mic">Microphone</string>
     <string name="access_mic_why">For follow-ups and Live AI.</string>
     <string name="access_contacts">Contacts</string>
-    <string name="access_contacts_why">So the glasses can say who a message is from, and Meta AI can call or text the people you name.</string>
+    <string name="access_contacts_why">Find recipients by name and identify callers for supported features.</string>
     <string name="access_sms">Text messages</string>
-    <string name="access_sms_why">So the glasses can show your texts and send one, and Meta AI can text for you.</string>
+    <string name="access_sms_why">Read and send text messages using supported glasses controls.</string>
     <string name="access_calls">Call history</string>
-    <string name="access_calls_why">So the glasses can show your recent calls, and Meta AI can tell you who called.</string>
+    <string name="access_calls_why">Show recent calls and identify missed callers in direct control.</string>
     <string name="access_call_control">Place and answer calls</string>
-    <string name="access_call_control_why">So the glasses and Meta AI can place and answer calls on this phone.</string>
+    <string name="access_call_control_why">Place and answer phone calls using supported glasses controls.</string>
     <string name="access_location">Location</string>
-    <string name="access_location_why">To note where the glasses took each photo, and so Meta AI can answer questions about where you are.</string>
+    <string name="access_location_why">Add locations to imports and enable location tools for direct control.</string>
     <string name="access_calendar">Calendar</string>
-    <string name="access_calendar_why">So Meta AI can tell you what is on your calendar.</string>
+    <string name="access_calendar_why">Let the calendar tool check your schedule when you ask.</string>
     <string name="access_location_always">Location, all the time</string>
     <string name="access_location_always_why">So the place is noted even with Prism closed. Choose “Allow all the time”.</string>
     <string name="access_location_always_why_iphone">So the place is noted even with Prism closed. Choose “Always”.</string>
@@ -1330,4 +1330,8 @@
     <string name="a11y_video_position">Playback position</string>
     <string name="a11y_time_of">%1$s of %2$s</string>
     <string name="prism_talk" translatable="false">Talk to Prism</string>
+    <string name="prism_local_network">Local network</string>
+    <string name="prism_local_network_why">Reach your own computer or AI server over Wi-Fi.</string>
+    <string name="prism_phone_camera">Phone camera</string>
+    <string name="prism_phone_camera_why">Scan a code to link a computer to Prism.</string>
 </resources>

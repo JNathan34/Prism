@@ -9,7 +9,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $dest = Join-Path (Split-Path -Parent $PSScriptRoot) '.prism-deps'
 $assets = Join-Path $dest 'assets\voice'
-foreach ($folder in @($Cache, $dest, "$assets\wake", "$assets\english")) {
+$speech = Join-Path $dest 'assets\speech'
+foreach ($folder in @($Cache, $dest, "$assets\wake", "$assets\english", $speech)) {
     New-Item -ItemType Directory -Force -Path $folder | Out-Null
 }
 
@@ -61,6 +62,17 @@ foreach ($part in $parts) {
 }
 Copy-VoiceArtifact "$stage\$kw\tokens.txt" "$assets\wake\tokens.txt"
 Copy-VoiceArtifact "$stage\$asr\tokens.txt" "$assets\english\tokens.txt"
+# Supertone's Supertonic 3 (int8). Model terms are included in assets/licenses/supertonic.txt.
+$voice = 'sherpa-onnx-supertonic-3-tts-int8-2026-05-11'
+$tts = Get-VoiceArtifact 'tts-models' "$voice.tar.bz2" '82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427'
+$models = @('duration_predictor.int8.onnx','text_encoder.int8.onnx','vector_estimator.int8.onnx',
+    'vocoder.int8.onnx','tts.json','unicode_indexer.bin','voice.bin')
+$files = @($models | ForEach-Object { "$voice/$_" })
+& tar.exe -xjf $tts -C $stage @files
+if ($LASTEXITCODE) { throw 'Could not unpack voice synthesis model.' }
+foreach ($model in $models) {
+    Copy-VoiceArtifact "$stage\$voice\$model" "$speech\$model"
+}
 if ($HostTests) {
     $jni = Get-VoiceArtifact 'v2.0.4' 'sherpa-onnx-v2.0.4-win-x64-jni.tar.bz2' '354d7c1e67cdedfb7f2e1b32470dcd4538c663e94264bf192f5282f8687e3132'
     & tar.exe -xjf $jni -C $dest

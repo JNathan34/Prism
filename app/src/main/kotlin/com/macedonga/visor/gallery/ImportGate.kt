@@ -1,9 +1,8 @@
 package com.macedonga.visor.gallery
 
-import android.Manifest
-import android.app.Activity
+import com.macedonga.visor.settings.Need
+import com.macedonga.visor.prism.LocalPermissionRequests
 import android.content.Intent
-import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,20 +12,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import com.macedonga.visor.R
-import com.macedonga.visor.core.media.ImportProblem
-import com.macedonga.visor.core.media.wifiDirectAllowed
-import com.macedonga.visor.core.media.wifiDirectPermissions
 import com.macedonga.visor.core.media.wifiIsOn
-import com.macedonga.visor.settings.openAppPage
 
 /** Asks for the import permissions and Wi-Fi, then runs the import. */
 @Composable
 fun rememberImportGate(): (() -> Unit) -> Unit {
     val context = LocalContext.current
-    val activity = context as? Activity
-    var waiting by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val access = LocalPermissionRequests.current
     var afterWifi by remember { mutableStateOf<(() -> Unit)?>(null) }
     // Still off when the panel closes, the import itself says so.
     val wifiPanel = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -34,29 +26,14 @@ fun rememberImportGate(): (() -> Unit) -> Unit {
         afterWifi = null
         go?.invoke()
     }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
-        val go = waiting
-        waiting = null
-        val refusedForGood = answers.any { (name, granted) -> !granted && name in wifiDirectPermissions && activity?.shouldShowRequestPermissionRationale(name) == false }
-        when {
-            !wifiDirectAllowed(context) && refusedForGood -> openAppPage(context)
-            !wifiIsOn(context) -> {
+    return { go ->
+        fun ready() {
+            if (!wifiIsOn(context)) {
                 afterWifi = go
                 runCatching { wifiPanel.launch(Intent(Settings.Panel.ACTION_WIFI)) }
-            }
-            else -> go?.invoke()
+            } else go()
         }
-    }
-    return { go ->
-        waiting = go
-        ask.launch(importPermissions())
+        if (Need.NEARBY.granted(context) && Need.WIFI.granted(context)) ready()
+        else access.request(Need.NEARBY, Need.WIFI) { if (it) ready() }
     }
 }
-
-/** Wi-Fi Direct's own, the local network the session runs on, and Bluetooth, which asks the glasses to join. */
-private fun importPermissions(): Array<String> = buildSet {
-    addAll(wifiDirectPermissions)
-    if (Build.VERSION.SDK_INT >= 37) add(Manifest.permission.ACCESS_LOCAL_NETWORK)
-    add(Manifest.permission.BLUETOOTH_CONNECT)
-    add(Manifest.permission.BLUETOOTH_SCAN)
-}.toTypedArray()

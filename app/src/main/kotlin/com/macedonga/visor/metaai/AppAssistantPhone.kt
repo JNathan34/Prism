@@ -1,13 +1,8 @@
 package com.macedonga.visor.metaai
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,9 +17,8 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.macedonga.visor.core.media.localNetworkAllowed
 import com.macedonga.visor.settings.Need
-import com.macedonga.visor.settings.openAppPage
+import com.macedonga.visor.prism.LocalPermissionRequests
 import com.macedonga.visor.settings.rememberOnResume
-import com.macedonga.visor.ui.allows
 import com.macedonga.visor.ui.copy
 import com.macedonga.visor.ui.paste
 import java.io.File
@@ -63,61 +57,39 @@ class AppAssistantPhone(private val context: Context) : AssistantPhone {
 
     @Composable
     override fun composerMic(onRefused: () -> Unit): Access {
-        val activity = LocalActivity.current
-        val refusedNow by rememberUpdatedState(onRefused)
-        var allowed by remember { mutableStateOf(context.allows(Manifest.permission.RECORD_AUDIO)) }
-        var refused by remember { mutableStateOf(false) }
-        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-            allowed = it
-            if (!it) {
-                refused = activity?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == false
-                refusedNow()
-            }
-        }
-        // Refused for good: only Visor's app page can give it back.
+        val access = LocalPermissionRequests.current
+        var allowed by rememberOnResume { Need.MIC.granted(context) }
         return Access(allowed) {
-            if (refused && !context.allows(Manifest.permission.RECORD_AUDIO)) openAppPage(context)
-            else ask.launch(Manifest.permission.RECORD_AUDIO)
+            access.request(Need.MIC) { ok -> allowed = ok; if (!ok) onRefused() }
         }
     }
 
     @Composable
-    override fun settingsMic(): Access {
-        val activity = LocalActivity.current
-        var allowed by rememberOnResume { Need.MIC.granted(context) }
-        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            allowed = granted
-            if (!granted && activity?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == false) openAppPage(context)
-        }
-        return Access(allowed) { ask.launch(Manifest.permission.RECORD_AUDIO) }
-    }
+    override fun settingsMic(): Access = composerMic {}
 
     @Composable
     override fun askMicThen(then: () -> Unit): () -> Unit {
         val next by rememberUpdatedState(then)
-        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { next() }
-        return { if (Need.MIC.granted(context)) next() else ask.launch(Manifest.permission.RECORD_AUDIO) }
+        val access = LocalPermissionRequests.current
+        return { if (Need.MIC.granted(context)) next() else access.request(Need.MIC) { if (it) next() } }
     }
 
-    // Android 17 blocks home-network addresses without the local network permission (#184).
     @Composable
     override fun localNetwork(onGranted: () -> Unit): Access {
-        val activity = LocalActivity.current
+        val access = LocalPermissionRequests.current
         val granted by rememberUpdatedState(onGranted)
         var allowed by remember { mutableStateOf(localNetworkAllowed(context)) }
-        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-            allowed = it
-            if (it) granted()
-            else if (Build.VERSION.SDK_INT >= 37 && activity?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_LOCAL_NETWORK) == false) openAppPage(context)
-        }
-        // A grant made in the system's own page counts on the way back.
-        LifecycleResumeEffect(Unit) {
+        fun refresh() {
             val now = localNetworkAllowed(context)
-            if (now && !allowed) granted()
+            val changed = now && !allowed
             allowed = now
+            if (changed) granted()
+        }
+        LifecycleResumeEffect(Unit) {
+            refresh()
             onPauseOrDispose { }
         }
-        return Access(allowed) { if (Build.VERSION.SDK_INT >= 37) ask.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }
+        return Access(allowed) { access.request(Need.NETWORK) { refresh() } }
     }
 
     override suspend fun reachesLocalNetwork(url: String): Boolean = com.macedonga.visor.settings.reachesLocalNetwork(url)

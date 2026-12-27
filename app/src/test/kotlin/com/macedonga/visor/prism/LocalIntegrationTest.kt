@@ -30,6 +30,7 @@ import javax.crypto.KeyGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
@@ -97,6 +98,14 @@ class LocalIntegrationTest {
         val glasses = VoiceSwitch(store) { time }
         fun ask(text: String) = talk.hear(text, false, store::useAssistant)
         assertFalse(talk.handles("Switch to French"))
+        assertFalse(talk.handles("Switch to one"))
+        assertFalse(talk.handles("Switch to assistant five"))
+        assertFalse(talk.handles("Why did you switch to Gemini?"))
+        assertTrue(ask("List my shortcuts")!!.contains("3, Gemini"))
+        assertTrue(talk.handles("Hey Meta, switch to assistant three"))
+        assertTrue(ask("Switch to shortcut number 3")!!.startsWith("Finish setting up Gemini"))
+        assertTrue(ask("Switched to Metai.")!!.startsWith("Finish setting up Meta AI"))
+        assertTrue(ask("Switch to open eye")!!.startsWith("Finish setting up OpenAI API"))
         assertFalse(talk.handles("WhatsApp Sam saying switch to Gemini"))
         assertTrue(talk.handles("Hey Meta, switch to Gemini."))
         assertTrue(ask("Switch to Gemini")!!.startsWith("Finish setting up"))
@@ -106,6 +115,9 @@ class LocalIntegrationTest {
         store.update { it.copy(apiKey = "another-test", model = "haiku") }
         assertTrue(ask("Switch my assistant to Gemini")!!.startsWith("Finish setting up"))
         store.answer(store.previewProvider(Provider.GEMINI).service, true)
+        assertTrue(ask("Switch to assistant three")!!.contains("confirm switch"))
+        assertFalse(ask("Confirm switched.")!!.startsWith("Switched to"))
+        assertEquals(Provider.CLAUDE, store.config.value.provider)
         assertTrue(ask("Switch to Gemini")!!.contains("confirm switch"))
         assertEquals(Provider.CLAUDE, store.config.value.provider)
         assertTrue(glasses.hear("confirm switch", true, store::useAssistant)!!.startsWith("No assistant"))
@@ -117,12 +129,82 @@ class LocalIntegrationTest {
         assertEquals(Provider.CLAUDE, store.config.value.provider)
         ask("Switch to Gemini")
         assertEquals("Switched to Gemini.", ask("Confirm switch"))
+        store.answer(store.previewProvider(Provider.CLAUDE).service, true)
+        assertTrue(ask("changed my assistant to cloud")!!.contains("confirm switch"))
+        assertEquals(Provider.GEMINI, store.config.value.provider)
+        ask("cancel")
+        assertFalse(talk.handles("switch to Germany"))
+        assertTrue(ask("Switch to chat GPU")!!.contains("ChatGPT"))
+        assertTrue(ask("Which a system am I using?")!!.contains("Gemini"))
         assertEquals("test-only", store.config.value.apiKey)
         assertEquals("flash", store.config.value.model)
         assertTrue(ask("Which assistant am I using?")!!.contains("Gemini"))
-        assertTrue(ask("Switch to Meta AI")!!.contains("Hey Meta"))
+        assertTrue(ask("Switch to Meta AI")!!.startsWith("Finish setting up Meta AI"))
         assertEquals(Provider.GEMINI, store.config.value.provider)
+        store.useAssistant(Provider.META)
+        store.update { it.copy(apiKey = "meta-test-only") }
+        store.answer(store.config.value.service, true)
+        store.useAssistant(Provider.GEMINI)
+        assertTrue(ask("Hey Meta, switch to Meta AI")!!.contains("confirm switch"))
+        assertEquals("Switched to Meta AI.", ask("Confirm switch"))
+        assertEquals(Provider.META, store.config.value.provider)
+        assertEquals("https://api.meta.ai/v1", store.config.value.api)
+        assertEquals("muse-ember-1.1", store.config.value.answerModel)
+        assertEquals("meta-test-only", store.config.value.apiKey)
+        assertEquals("test-only", store.previewProvider(Provider.GEMINI).apiKey)
         assertTrue(store.providerSince > 0)
+    }
+
+    @Test fun voicePermissionsAreMinimalAndAppearanceSurvivesReopen() {
+        val voice = app.voiceRequests().toSet()
+        assertEquals(setOf(android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_SCAN,
+            android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.POST_NOTIFICATIONS), voice)
+        assertFalse(android.Manifest.permission.READ_CONTACTS in voice)
+        assertFalse(android.Manifest.permission.CAMERA in voice)
+        assertFalse(android.Manifest.permission.READ_SMS in voice)
+        val preferences = Personalisation(Finish.SAGE, "My sunglasses", false,
+            listOf(Provider.META, Provider.GROK, Provider.OPENAI, Provider.CLAUDE))
+        preferences.update(app)
+        assertEquals(preferences, Personalisation.read(app))
+        assertEquals(listOf(Provider.META, Provider.GROK, Provider.OPENAI, Provider.GEMINI),
+            Personalisation.read(app).shortcuts(Provider.GEMINI))
+        VoiceStyle(PrismVoice.MAX, 115).save(app)
+        assertEquals(VoiceStyle(PrismVoice.MAX, 115), VoiceStyle.read(app))
+        app.getSharedPreferences("prism_sound", Context.MODE_PRIVATE).edit().putInt("voice", 97).putInt("pace", 990).commit()
+        assertEquals(VoiceStyle(PrismVoice.IRIS, 125), VoiceStyle.read(app))
+    }
+
+    @Test fun planBrowserReturnsToPrismWithNoSecretsInThePage() = runBlocking {
+        val store = AssistantConfigStore(prefs("login-test"))
+        val plan = ChatGptPlan(prefs("login-test-plan"), store)
+        try {
+            plan.start()
+            val pending = withTimeout(10_000) { plan.signIn.first { it is ChatGptPlan.SignIn.Waiting } }
+                as ChatGptPlan.SignIn.Waiting
+            val uri = android.net.Uri.parse(pending.url)
+            assertEquals("auth.openai.com", uri.host)
+            assertEquals("Prism", uri.getQueryParameter("agent_name_hint"))
+            assertEquals("S256", uri.getQueryParameter("code_challenge_method"))
+            val callback = requireNotNull(uri.getQueryParameter("redirect_uri"))
+            val state = requireNotNull(uri.getQueryParameter("state"))
+            assertEquals("127.0.0.1", android.net.Uri.parse(callback).host)
+            assertEquals("/auth/callback", android.net.Uri.parse(callback).path)
+            val reply = java.net.URI.create(callback + "?state=" + state + "&error=access_denied").toURL()
+                .openConnection() as java.net.HttpURLConnection
+            reply.readTimeout = 4000
+            val html = reply.inputStream.bufferedReader().use { it.readText() }
+            assertEquals("no-store", reply.getHeaderField("Cache-Control"))
+            assertTrue(html.contains("Return to Prism"))
+            assertTrue(html.contains("uk.plexpoint.prism:/oauth"))
+            assertFalse(html.contains(state))
+            assertFalse(html.contains("access_denied"))
+            assertFalse(html.contains("Visor"))
+            val result = withTimeout(5000) { plan.signIn.first { it is ChatGptPlan.SignIn.Failed } }
+            assertEquals(ChatGptPlan.Why.DECLINED, (result as ChatGptPlan.SignIn.Failed).why)
+            assertFalse(store.config.value.hasModel)
+        } finally {
+            plan.cancel()
+        }
     }
 
     @Test fun signInRequiresTheExpectedProviderSignature() {

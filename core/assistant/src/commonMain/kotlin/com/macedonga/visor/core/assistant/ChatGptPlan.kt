@@ -372,7 +372,7 @@ class ChatGptPlan(
         prefs.edit().remove(ACCESS).remove(REFRESH).remove(EXPIRES).apply()
         store.update { it.copy(chatGpt = "") }
         _signIn.value = SignIn.Failed(Why.EXPIRED)
-        error("the ChatGPT sign-in expired; sign in again in Meta AI settings")
+        error("Your ChatGPT sign-in expired. Sign in again under Assistant account.")
     }
 
     private fun keep(t: JSONObject, email: String? = null, subject: String? = null) {

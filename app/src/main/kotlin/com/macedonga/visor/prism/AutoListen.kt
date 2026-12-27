@@ -30,7 +30,7 @@ internal class AutoListen(private val context: Context) {
     fun allowed() = savedRoute(context) == Route.COMPANION && canShowVoice(context) &&
         Need.MIC.granted(context) && context.allows(Manifest.permission.BLUETOOTH_CONNECT)
 
-    /** Only called from the explicit enable action on the hands-free page. */
+    /** Only the explicit setup and hands-free actions can create a grant. */
     fun enable(target: SavedHeadset): AutoGrant? {
         if (target != saved() || !allowed()) return null
         val grant = AutoGrant(target, UUID.randomUUID().toString(), false)
@@ -76,6 +76,7 @@ internal class AutoListen(private val context: Context) {
     companion object {
         const val REMINDER = 43
         const val ENABLE = "prism.enable_auto"
+        const val RESTORE = "prism.restore_auto"
         const val RESUME = "prism.resume_auto"
         const val DISABLE = "prism.disable_auto"
         const val PAUSE = "prism.pause_auto"
@@ -91,7 +92,8 @@ enum class Standby(val explanation: String) {
     BUSY("Mic off. Waiting for the current call to end."),
     SETTLING("Mic off. Checking the glasses’ call connection."),
     RETRYING("Mic off. Waiting for Bluetooth audio to be ready."),
-    BLOCKED("Mic off. Check Calls in Bluetooth settings, then retry or reconnect the glasses."),
+    BLOCKED("Mic off. Retrying automatically. Check Calls in Bluetooth settings."),
+    SETUP("Mic off. Finish connecting an assistant in Prism."),
 }
 
 internal sealed interface ConnectionStep {
@@ -123,7 +125,9 @@ internal class ConnectionPolicy(private val target: SavedHeadset) {
         retryAt = now + when (failures) {
             1 -> 1_500L
             2 -> 4_000L
-            else -> 12_000L
+            3 -> 12_000L
+            4 -> 120_000L
+            else -> 300_000L
         }
     }
 
@@ -153,8 +157,8 @@ internal class ConnectionPolicy(private val target: SavedHeadset) {
             else if (now - since >= 15_000) retryNow()
             return ConnectionStep.Keep
         }
-        if (failures >= 4) return ConnectionStep.Wait(Standby.BLOCKED)
-        if (retryAt > now) return ConnectionStep.Wait(Standby.RETRYING, retryAt - now)
+        if (retryAt > now) return ConnectionStep.Wait(
+            if (failures >= 4) Standby.BLOCKED else Standby.RETRYING, retryAt - now)
         if (stableAt > now) return ConnectionStep.Wait(Standby.SETTLING, stableAt - now)
         // Release the old route before preparing a new port, even if it has the same address.
         if (running != null) return ConnectionStep.Wait(Standby.SETTLING, SETTLE)

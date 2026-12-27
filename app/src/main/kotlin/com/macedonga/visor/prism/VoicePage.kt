@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.macedonga.visor.prism
 
+import com.macedonga.visor.PhoneAccessKey
 import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -38,7 +36,6 @@ import com.macedonga.visor.core.assistant.liveService
 import com.macedonga.visor.core.assistant.service
 import com.macedonga.visor.core.design.Visor
 import com.macedonga.visor.settings.Need
-import com.macedonga.visor.settings.openAppPage
 import com.macedonga.visor.ui.VisorIcons as Icons
 import com.macedonga.visor.ui.allows
 import kotlin.math.abs
@@ -64,7 +61,6 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
     var denied by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
     var nearby by remember { mutableStateOf(context.allows(Manifest.permission.BLUETOOTH_CONNECT)) }
-    var pending by remember { mutableStateOf<AudioChoice?>(null) }
     val preferred by view.headset.target.collectAsStateWithLifecycle()
     val selected = if (choice == null && preferred != null) preferred?.audio(routes) else chooseDevice(routes, choice)
     val useLive = live && liveReady
@@ -85,13 +81,6 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
         notice = ""
         view.mode.selectProvider(config.provider)
         view.talk.start(device, useLive)
-    }
-    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        refresh()
-        val start = pending
-        pending = null
-        if (start != null) begin(start)
-        else if (!nearby) denied = true
     }
     LifecycleResumeEffect(Unit) {
         refresh()
@@ -120,19 +109,13 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
         } else {
             if (selected != null) {
                 Action("Start on ${selected.name}", icon = Icons.Voice) {
-                    val needed = buildList {
-                        if (!Need.MIC.granted(context)) add(Manifest.permission.RECORD_AUDIO)
-                        if (selected.bluetooth && !nearby) add(Manifest.permission.BLUETOOTH_CONNECT)
-                        if (Build.VERSION.SDK_INT >= 33 && !Need.NOTIFY.granted(context))
-                            add(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                    if (needed.isEmpty()) begin(selected)
-                    else { pending = selected; permissions.launch(needed.toTypedArray()) }
+                    if (Need.MIC.granted(context) && (nearby || !selected.bluetooth) && canShowVoice(context)) begin(selected)
+                    else open(PhoneAccessKey)
                 }
             }
             if (denied) {
                 Note("Grant microphone access to talk. For the Wayfarers, also allow Nearby devices.")
-                Action("Review permissions", primary = false) { openAppPage(context) }
+                Action("Review permissions", primary = false) { open(PhoneAccessKey) }
             }
             Detail(Icons.Ear, "Hands-free", "Say “Hey Meta” to start each question. English recognition runs on this phone.") {
                 open(HandsFreeKey)
@@ -143,7 +126,7 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
                     Detail(Icons.Glasses, if (nearby) "Connect your glasses" else "Find Bluetooth audio",
                         if (nearby) "Turn on Calls for your glasses in Bluetooth settings." else "Allow Nearby devices to use your Wayfarers.") {
                         if (nearby) open(BluetoothKey)
-                        else permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT))
+                        else open(PhoneAccessKey)
                     }
                     Rule()
                 }
@@ -177,7 +160,8 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
                 }
             }
             Note(if (useLive) "Your microphone audio streams to ${config.liveProvider?.label} for this session. No camera is used."
-                else "Talk uses Android speech services, preferring on-device recognition. Recognised questions go to $label. Android services may use the network.")
+                else if (config.talkLocale().language == "en") "Talk listens without a wake phrase. Prism recognises English and speaks on this phone. Your questions go to $label as text."
+                else "This language uses Android speech services, which may use the network. Recognised questions go to $label.")
             if (!useLive) Note("Try “Which assistant am I using?” or “Switch to Gemini”. Say “Confirm switch” to start a fresh chat.")
             if (draft?.destination == Destination.APP) Action("Review WhatsApp draft", primary = false) { open(MessagesKey) }
         }
@@ -195,7 +179,7 @@ internal fun VoicePage(view: PrismViewModel, open: (NavKey) -> Unit, back: () ->
                 addTalkTile(context, null)
             }
         }
-        if (state.firstSoundMs != null) Note("Last reply began synthesising ${state.firstSoundMs} ms after transcription.")
+        if (state.firstSoundMs != null) Note("Last reply started playing ${state.firstSoundMs} ms after transcription.")
         Note("Sessions end after 90 seconds of inactivity or 15 minutes total.")
     }
 }
@@ -207,6 +191,7 @@ internal fun CallScreen(
 ) {
     val phase = when {
         state.automatic && state.muted -> "Auto-listening paused"
+        state.standby == Standby.SETUP -> "Finish connecting your assistant"
         state.standby == Standby.SYSTEM_MUTED -> "Phone microphone muted"
         state.standby == Standby.BUSY -> "Waiting for call to end"
         state.standby == Standby.BLOCKED -> "Check Bluetooth audio"
